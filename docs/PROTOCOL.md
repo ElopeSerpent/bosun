@@ -144,7 +144,6 @@ change the file face's numbers; D6 is live-face and its premise is stale.
 
 | id | defect | why it survived |
 | --- | --- | --- |
-| D4 | `grep` hits report `thread` as the filename minus `rollout-`, truncated at 46 chars — not a thread id | v0 output, golden-pinned |
 | D6 | v0 re-exec'd into `~/.venvs/ws/bin/python` whenever `websockets` was missing; a venv that exists but is broken re-exec'd forever. Now guarded by `COMPANION_REEXEC`. **The premise is stale**: `python3 -c 'import websockets'` → 15.0.1 from Debian `python3-websockets` (measured 2026-12-12), so on this box the re-exec never fires and the branch is dead weight — the venv (`17.4`) is only reachable by naming it (`COMPANION_PYTHON`) | a hang, not a wrong answer, so nothing caught it |
 | D9 | `threads` prints a **harness block** as `first_prompt`: `scan_thread` keeps the first `role=user` record in the file, and a real rollout writes `environment_context` there (fixture ordinal 4) *before* the human prompt (ordinal 8) | the hand-cut fixture had no such record, so nothing distinguished the two until T5 replaced it |
 
@@ -164,6 +163,14 @@ byte budget are untouched, so no snippet got longer. `tests/golden/grep.json` is
 from the package — the pinned v0 can only print the unmarked form — and `make equiv` names the
 four `grep` invocations whose bytes moved. Tests: a marked cut, an unmarked whole message, and a hit late in a
 long message still inside its own snippet (`tests/test_defects.py`, the xfail is gone).
+**D4** — a `grep` hit reported the file, not the thread: `thread` was the filename minus
+`rollout-` chopped at 46 chars, while `threads` and `stats` already reported the 36-char id. One
+tool, two names for one file, and the one in the docs was not the one in the output. `grep` uses
+`thread_id_of()` now — the same rule as everywhere else. The shape was never the point: the
+caller is another command, so the test that matters feeds the reported value back through
+`rollout_path` and asks for the file, and does the same for the 16-column prefix the human table
+prints. What the old column gave for free — the session date at a glance — is gone from the grep
+line; `threads` still shows it, and `at` still shows the time.
 
 `custom_tool_call` is in `TOOL_CALL_ITEMS` but the fixture has none (2 occurrences across 12 real
 rollouts), so that branch is covered by a synthetic micro-rollout in `tests/test_rollout.py`, not by the

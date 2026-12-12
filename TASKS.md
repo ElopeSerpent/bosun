@@ -58,10 +58,11 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       nothing is **refused** (exit 1) rather than "the whole thread", **D3** (`--days` is a window over
       the session date; `--days 0` is no window), **D8** (a cut `grep` snippet carried no `…`: the text
       was sliced before `cap()` saw it, so "short" and "there is more" printed alike), **D2** (a
-      `turn_context` with no `turn_id` made `turns --before` answer with a traceback).
-      **Remaining: D4** (a grep hit reports a truncated filename as `thread`), **D9** (`first_prompt` is
-      a harness block; attribute it by `turn_context` the way `turn_index` already does). Each is
-      output-visible, so each is its own commit with a regenerated golden, never inside a port.
+      `turn_context` with no `turn_id` made `turns --before` answer with a traceback), **D4** (a grep hit
+      named the file where `threads`/`stats` name the thread; the reported value now goes through
+      `thread_id_of()` and round-trips back through `rollout_path`).
+      **Remaining: D9** (`first_prompt` is a harness block; attribute it by `turn_context` the way
+      `turn_index` already does). Output-visible, so its own commit with a regenerated golden.
 
 ## Blocked — no test yet, so no work
 

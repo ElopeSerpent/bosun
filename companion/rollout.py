@@ -178,7 +178,10 @@ def grep(pattern, regex=False, role=None, files=None, max_hits=25, snippet=160):
     pat = re.compile(pattern if regex else re.escape(pattern), re.I)
     hits, total = [], 0
     for p in files or []:
-        tid = os.path.basename(p).replace("rollout-", "")[:46]
+        # D4 (fixed 2026-12-12): this used to be the filename minus `rollout-`, chopped at 46 —
+        # a name, not an id, and a different answer from the one `threads` and `stats` give for
+        # the same file. `thread_id_of` is the one rule for what a thread id is.
+        tid = thread_id_of(p)
         for ordinal, d in iter_records(p):
             pl = d.get("payload") or {}
             if pl.get("type") != "message":

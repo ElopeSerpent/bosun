@@ -38,7 +38,8 @@ genp stats  --json stats "$THREAD"
 # tail is the package's second golden (after `stats`): `--json-file` does not exist in v0, and the
 # whole point of D10 is that a 7 151-byte document is not a stdout read. See docs/PROTOCOL.md#known-defects.
 genp tail   --json tail "$THREAD" -n 2 --json-file -
-# grep is the package's third golden: D8 (fixed 2026-12-12) makes a cut snippet end in `…`, and the
-# pinned v0 slices before it caps, so it can only ever print the unmarked form. The line it changes is
-# the one real hit in the fixture (`developer` text at ordinal 2: 2 494 chars under a 160 budget).
+# grep is the package's third golden, on two counts (both fixed 2026-12-12): D8 makes a cut snippet
+# end in `…` — v0 slices before it caps, so it can only print the unmarked form — and D4 reports the
+# 36-char thread id where v0 reports a filename. Both are visible in the one real hit in the fixture
+# (`developer` text at ordinal 2: 2 494 chars under a 160 budget).
 genp grep   --json grep --days 0 --role developer instructions

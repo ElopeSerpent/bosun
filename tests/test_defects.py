@@ -172,16 +172,31 @@ def test_d3_session_date_comes_from_the_name_not_the_mtime(tmp_path):
     assert len(R.grep_files(days=30, root=root, today=datetime.date(2026, 12, 12))) == 0
 
 
-# ---- D4: a grep hit's `thread` is a filename, not a thread id --------------------------------------
-def test_d4_characterisation_the_hit_carries_a_truncated_filename():
-    _, hits = R.grep("instructions", role="developer", files=R.grep_files(root=FIXTURES))
-    assert hits[0]["thread"] == "2026-12-12T05-20-07-01a2687a-caac-79d1-bdf6-4f"
-
-
-@pytest.mark.xfail(strict=True, reason="D4: `thread` should be the 36-char id, per docs/PROTOCOL.md")
-def test_d4_the_hit_should_be_a_thread_id():
+# ---- D4: a grep hit reports the thread id (fixed 2026-12-12) ---------------------------------------
+def test_d4_a_hit_carries_the_thread_id():
+    """One tool, one name for a thread. `threads` and `stats` already reported the 36-char id; grep
+    reported the filename minus `rollout-` chopped at 46, so the same file had two identities."""
     _, hits = R.grep("instructions", role="developer", files=R.grep_files(root=FIXTURES))
     assert hits[0]["thread"] == THREAD
+
+
+def test_d4_what_grep_reports_is_what_the_other_commands_take():
+    """The shape is not the point; the hand-off is. Read a hit, pass it to `rollout_path`, get the
+    file back — that is the caller that made this a defect rather than a cosmetic complaint."""
+    _, hits = R.grep("instructions", role="developer", files=R.grep_files(root=FIXTURES))
+    want = sorted(FIXTURES.glob("2026/*/*/*.jsonl"))[0]
+    assert os.path.abspath(R.rollout_path(hits[0]["thread"], root=FIXTURES)) == os.path.abspath(want)
+
+
+def test_d4_the_human_table_prints_an_id_that_still_resolves():
+    """The table truncates the id to its 16 columns, and a prefix still resolves — a reader who
+    copies it off the terminal can paste it into `turns`."""
+    p = cli("grep", "--days", "0", "--role", "developer", "instructions")
+    assert p.returncode == 0
+    printed = p.stdout.split()[1]
+    assert printed == THREAD[:16]
+    assert os.path.abspath(R.rollout_path(printed, root=FIXTURES)) == os.path.abspath(
+        sorted(FIXTURES.glob("2026/*/*/*.jsonl"))[0])
 
 
 # ---- D5: `free --json` reports live=0 whatever the server says -------------------------------------
