@@ -26,12 +26,11 @@ LIVE = {"live", "free", "send", "revert"}
 DESCRIPTION = "companion \u2014 query and steer the running codex app-server and its rollout log."
 
 
-def _json(obj, indent=None):
-    """The wire form of a result. Default is v0's `json.dumps(x)`: separators `, ` / `: `, no
-    key sorting, no trailing newline. `stats --json` is indented (indent=2) because that is what
-    v0 printed and what ~/tmp/base-stats.json holds; it is the one inconsistency left standing
-    (docs/PROTOCOL.md#known-defects, D7)."""
-    return json.dumps(obj, indent=indent)
+def _json(obj):
+    """The wire form of a result, everywhere: `json.dumps(x)` — separators `, ` / `: `, no key
+    sorting, no trailing newline. v0 indented `stats --json` and nothing else (D7); fixed
+    2026-12-12, so one reader parses every command."""
+    return json.dumps(obj)
 
 
 # ------------------------------------------------------------------ file face
@@ -97,7 +96,7 @@ def cmd_tail(a):
 
 def cmd_stats(a):
     out = R.stats(a.thread)
-    print(_json(out, 2) if a.json else
+    print(_json(out) if a.json else
           "requests=%d rolls=%d tokens %s->%s (peak %s) tool_calls=%d"
           % (out["requests"], out["rollovers"], out["first_request_tokens"],
              out["last_request_tokens"], out["peak_request_tokens"], out["tool_calls"]))

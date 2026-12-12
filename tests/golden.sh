@@ -18,14 +18,22 @@ ln -s "$PWD/tests/fixtures/sessions" "$H/.codex/sessions"
 V0=tests/v0/companion
 G=tests/golden
 
-gen() {                                  # gen NAME <args...>
+gen() {                                  # gen NAME <args...>   — source: the pinned v0
     name=$1; shift
     env HOME=$H $V0 "$@" | sed 's/"mtime": "[^"]*"/"mtime": "<MTIME>"/' > "$G/$name.json"
-    printf '%-14s %5s bytes  rc=%s\n' "$name" "$(wc -c < "$G/$name.json")" "$?"
+    printf 'v0       %-14s %5s bytes\n' "$name" "$(wc -c < "$G/$name.json")"
+}
+genp() {                                 # genp NAME <args...>  — source: the package, on purpose
+    name=$1; shift
+    env CODEX_SESSIONS_DIR=$PWD/tests/fixtures/sessions bin/companion "$@" | sed 's/"mtime": "[^"]*"/"mtime": "<MTIME>"/' > "$G/$name.json"
+    printf 'PACKAGE  %-14s %5s bytes  (intentional delta from v0, see docs/PROTOCOL.md#known-defects)\n' \
+        "$name" "$(wc -c < "$G/$name.json")"
 }
 
 gen threads --json threads
 gen turns   --json turns "$THREAD"
 gen grep    --json grep --role developer instructions
-gen stats   --json stats "$THREAD"
+# D7 (stats --json was indented, everything else compact) was fixed 2026-12-12,
+# so its golden is the package's output — the one place a golden is not v0.
+genp stats  --json stats "$THREAD"
 gen tail    --json tail "$THREAD" -n 2

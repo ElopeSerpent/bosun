@@ -9,6 +9,8 @@ Two kinds, deliberately:
   the point: a fix has to be a decision, not a side effect (RELEASE-BAR #2: no feature before its test).
 """
 import asyncio
+import builtins
+import contextlib
 import json
 import os
 import subprocess
@@ -172,12 +174,30 @@ def test_free_is_0_when_everything_is_idle():
 
 
 # ---- D6: the venv re-exec, and the stale premise under it -----------------------------------------
+@contextlib.contextmanager
+def no_websockets():
+    """The re-exec branches are about an interpreter *without* `websockets`. Whether this one has it
+    is an accident of the box (system python3 does, 15.0.1; the old venv did not), so the test makes
+    the condition true instead of assuming it."""
+    real = builtins.__import__
+
+    def fake(name, *a, **k):
+        if name == "websockets":
+            raise ImportError("blocked for the test")
+        return real(name, *a, **k)
+    builtins.__import__ = fake
+    try:
+        yield
+    finally:
+        builtins.__import__ = real
+
+
 def test_d6_reexec_guard_stops_the_loop(monkeypatch):
     """COMPANION_REEXEC=1 means "we already re-exec'd once", so the second pass names the
     interpreter and leaves instead of exec'ing forever (v0 had no such guard)."""
     from companion import cli as _c
     monkeypatch.setenv("COMPANION_REEXEC", "1")
-    with pytest.raises(SystemExit) as e:
+    with no_websockets(), pytest.raises(SystemExit) as e:
         _c._reexec_for_websockets(["live"])
     assert e.value.code == 1
 
@@ -187,7 +207,7 @@ def test_d6_no_venv_is_named_not_executed(monkeypatch):
     import os as _os
     monkeypatch.delenv("COMPANION_REEXEC", raising=False)
     monkeypatch.setattr(_os.path, "exists", lambda p: False)
-    with pytest.raises(SystemExit) as e:
+    with no_websockets(), pytest.raises(SystemExit) as e:
         _c._reexec_for_websockets(["live"])
     assert e.value.code == 1
 

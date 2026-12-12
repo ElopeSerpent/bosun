@@ -7,8 +7,8 @@
 #                     runtime this room talks to, and a turn or a revert there is me, not the test.
 
 PY         ?= python3
-VENV       := .venv/bin/pytest
-PYTEST     ?= $(shell [ -x $(VENV) ] && echo $(VENV) || echo "$(PY) -m pytest")
+# System pytest first (Debian `python3-pytest`, installed 2026-12-12); a repo .venv is the fallback.
+PYTEST     ?= $(shell command -v pytest >/dev/null 2>&1 && echo pytest || echo "$(PY) -m pytest")
 
 # Upstream test client. Relative first (the checkout in the work dir), then the build this box
 # actually has: /opt/codex/serpentina-codex/codex-rs/target/dev-small (measured 2026-12-12).
@@ -42,9 +42,8 @@ goldens:
 equiv:
 	./tests/equiv.sh
 
-venv:
-	$(PY) -m venv $(CURDIR)/$(VENV)/.. && $(VENV) -q 2>/dev/null; $(PY) -m venv --help > /dev/null
-	$(VENV) -q -m pip install pytest 2>/dev/null || $(VENV) -m pip install pytest
+venv:                                  # only needed on a box without python3-pytest
+	$(PY) -m venv .venv && .venv/bin/pip install -q pytest
 
 live-check:
 	@if [ -z "$(CODEX_APPSERVER_TEST_CLIENT)" ] || [ ! -x "$(CODEX_APPSERVER_TEST_CLIENT)" ]; then \

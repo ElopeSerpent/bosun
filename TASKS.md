@@ -23,15 +23,28 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       Measured: `FREE: loaded 0, live 0`, `companion live -> rc 0`. State-changing calls are **not** in
       it yet, so C2/C3 stay blocked (below).
 
+- [x] **T3a · D7 — one JSON shape** — `stats --json` printed indented (2) and nothing else did. Fixed
+      2026-12-12: every command prints `json.dumps(x)`. Its golden is now the one golden taken from the
+      package (`tests/golden.sh` prints `PACKAGE`), and `make equiv` lists the v0 difference as an
+      *intended* delta rather than a fork.
+
 ## Open
 
-- [ ] **T3 · the seven defects** — the only feature-ish ticket whose tests already exist: they are the
-      seven `xfail(strict=True)` cases in `tests/test_defects.py`, one per row of
+- [ ] **T3 · the six remaining defects** — the only feature-ish ticket whose tests already exist: they
+      are the six `xfail(strict=True)` cases in `tests/test_defects.py`, one per row of
       docs/PROTOCOL.md#known-defects. Each fix flips one xfail to a pass and must delete its marker; a
       fix that lands without deleting one is wrong. D5 (`free --json` exits 0 while busy) is the one that
       bites a scheduler, and D1 (`--inclusive` cannot be turned off) is the one that will bite a revert
-      script — those two first. D7 (`stats --json` indented) is output-visible and therefore goes in its
-      own commit with a regenerated golden, never inside a port.
+      script — those two first. Each is output-visible, so each is its own commit with a regenerated
+      golden, never inside a port.
+- [ ] **T5 · a fixture that is nobody's diary** — the current fixture is a slice of one of my real
+      threads with the text cut; even redacted it is reasoning Andre and I produced, and a test fixture
+      gets copied, pasted and quoted. Replace it with a rollout produced by the **codex test user** on a
+      server the harness owns (T4's `serve --listen ws://127.0.0.1:4222`), record types and token fields
+      intact, no human text in it at all.
+      Test: `tests/test_rollout.py::test_fixture_shape_is_what_the_doc_claims` rewritten for the new
+      record counts, and `make goldens` regenerated from it. Until then the private-text fixture stays
+      local-only and the repo is not pushed.
 
 ## Blocked — no test yet, so no work
 

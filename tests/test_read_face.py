@@ -69,7 +69,10 @@ def test_json_is_a_global_flag_and_goes_before_the_subcommand():
     assert cli("threads", "--json").returncode == 2
 
 
-def test_stats_json_is_indented_and_the_others_are_compact():
-    """Characterisation, not approval: D7. One command prints multi-line JSON."""
-    assert "\n  \"requests\"" in cli("--json", "stats", THREAD).stdout
-    assert "\n" not in cli("--json", "threads").stdout.strip()
+def test_one_json_shape_for_every_command():
+    """D7 was: `stats --json` printed indented and nothing else did. Fixed 2026-12-12 — one reader,
+    one shape. If someone re-indents a command, this is the test that says so."""
+    for args in (["--json", "stats", THREAD], ["--json", "threads"],
+                 ["--json", "turns", THREAD], ["--json", "grep", "sudo"]):
+        out = cli(*args).stdout.strip()
+        assert "\n" not in out, "%s prints multi-line JSON" % " ".join(args)

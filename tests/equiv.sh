@@ -23,6 +23,15 @@ ln -s "$PWD/tests/fixtures/sessions" "$EQHOME/.codex/sessions"
 FIX=$PWD/tests/fixtures/sessions
 
 fails=0
+# Deltas that are decisions, not forks: each row is a defect fixed in the package after the port was
+# frozen, with the doc row that authorises it. Kept visible on purpose — a list this short is a promise,
+# a list of forty is where a fork hides.
+intended() {
+    case "$1" in
+        "--json stats"|"stats"|"--json stats "*"") echo "D7 fixed 2026-12-12: stats --json is compact" ;;
+        *) return 1 ;;
+    esac
+}
 # cmp2 LABEL <args...> — run args through OLD (HOME=fixture) and NEW (CODEX_SESSIONS_DIR=fixture).
 cmp2() {
     label=$1; shift
@@ -31,6 +40,9 @@ cmp2() {
     env CODEX_SESSIONS_DIR=$FIX $NEW "$@" > "$EQHOME/o" 2>"$EQHOME/e"; echo $? > "$EQHOME/rc"
     if diff -q "$EQHOME/o.old" "$EQHOME/o" >/dev/null && diff -q "$EQHOME/rc.old" "$EQHOME/rc" >/dev/null; then
         printf 'ok    %-58s rc %s  %s bytes\n' "$label" "$(cat "$EQHOME/rc.old")" "$(wc -c < "$EQHOME/o.old")"
+    elif why=$(intended "$label"); then
+        printf 'delta   %-58s %s\n' "$label" "$why"
+        diff "$EQHOME/o.old" "$EQHOME/o" | head -4 | sed 's/^/      /'
     else
         printf 'DIFF  %-58s rc %s->%s\n' "$label" "$(cat "$EQHOME/rc.old")" "$(cat "$EQHOME/rc")"
         diff "$EQHOME/o.old" "$EQHOME/o" | head -20
@@ -44,6 +56,8 @@ cmp3() {
     $NEW "$@" > "$EQHOME/b" 2>/dev/null; echo $? > "$EQHOME/b.rc"
     if diff -q "$EQHOME/a" "$EQHOME/b" >/dev/null && diff -q "$EQHOME/a.rc" "$EQHOME/b.rc" >/dev/null; then
         printf 'ok    %s\n' "$label"
+    elif why=$(intended "$label"); then
+        printf 'delta %s  %s\n' "$label" "$why"
     else
         printf 'DIFF  %s (rc %s->%s)\n' "$label" "$(cat "$EQHOME/a.rc")" "$(cat "$EQHOME/b.rc")"
         diff "$EQHOME/a" "$EQHOME/b" | head -6 | sed 's/^/      /'
@@ -73,7 +87,8 @@ cmp2 "grep --max-hits 1"              grep --max-hits 1 --regex '.'
 cmp2 "--json grep --max-hits 1"      --json grep --max-hits 1 --regex '.'
 cmp2 "turns --before"                  turns $THREAD --before 01a25127
 cmp2 "--json turns --before"         --json turns $THREAD --before 01a25127
-[ "$fails" -eq 0 ] && echo "phase 1: no delta" || echo "phase 1: $fails delta(s)"
+[ "$fails" -eq 0 ] && echo "phase 1: no fork (intended deltas are listed above as \`delta\`)" \
+    || echo "phase 1: $fails UNEXPECTED delta(s)"
 
 echo
 echo "== phase 2: real rollouts ($(find ~/.codex/sessions -name 'rollout-*.jsonl' | wc -l) files) =="

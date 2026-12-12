@@ -122,11 +122,13 @@ change the file face's numbers; D5/D6 are live-face and one of them bites a sche
 | D4 | `grep` hits report `thread` as the filename minus `rollout-`, truncated at 46 chars — not a thread id | v0 output, golden-pinned |
 | D5 | `free --json` reads the positional filter **before** `--json` is stripped, so `live=0` whatever the server says and `free --json` exits 0 while busy | the heartbeat gate uses `support/appserver free`, not this path yet |
 | D6 | v0 re-exec'd into `~/.venvs/ws/bin/python` whenever `websockets` was missing; a venv that exists but is broken re-exec'd forever. Now guarded by `COMPANION_REEXEC`. **The premise is stale**: `python3 -c 'import websockets'` → 15.0.1 from Debian `python3-websockets` (measured 2026-12-12), so on this box the re-exec never fires and the branch is dead weight — the venv (`17.4`) is only reachable by naming it (`COMPANION_PYTHON`) | a hang, not a wrong answer, so nothing caught it |
-| D7 | `stats --json` prints indented (2), every other command prints compact | v0 inconsistency; `~/tmp/base-stats.json` is indented, so the port kept it |
 | D8 | a cut `grep` snippet carries no `…`: the hit is sliced to `snippet` **before** `cap()`, so a 400-char message and a 40-char one print alike | the marker only ever fired on the `threads`/`turns` paths, which pass uncapped text |
 
-Fixed while the split was being made, each with a test that says so: `thread_id_of()` raised
-`TypeError` on an `os.PathLike` (it now takes `str` or path; the rest of the module always did).
+Fixed, each with a test that says so: `thread_id_of()` raised `TypeError` on an `os.PathLike` (it now
+takes `str` or path; the rest of the module always did); **D7** — `stats --json` printed indented while
+every other command printed compact — is gone, one JSON shape across the CLI, which is why
+`tests/golden/stats.json` is the only golden that comes from the package and not from the pinned v0
+(`tests/golden.sh` prints `PACKAGE` for it, and `make equiv` reports the one intended delta).
 
 `custom_tool_call` is in `TOOL_CALL_ITEMS` but the fixture has none (2 occurrences across 12 real
 rollouts), so that branch is covered by a synthetic micro-rollout in `tests/test_rollout.py`, not by the
