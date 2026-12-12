@@ -72,9 +72,9 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
 - [ ] **T3 · the seven open defects** — the only feature-ish ticket whose tests already exist: they are
       the seven `xfail(strict=True)` cases in `tests/test_defects.py` (D1, D2, D3, D4, D5, D8, D9), one
       per row of docs/PROTOCOL.md#known-defects. Each fix flips one xfail to a pass and must delete its
-      marker; a fix that lands without deleting one is wrong. D5 (`free --json` exits 0 while busy) is
-      the one that bites a scheduler, and D1 (`--inclusive` cannot be turned off) is the one that will
-      bite a revert script — those two first. D9 is new (2026-12-12, found by T5): `first_prompt` is a
+      marker; a fix that lands without deleting one is wrong. **D5 landed 2026-12-12** (`free --json`
+      exited 0 while busy — the one that bites a scheduler). Next is
+      **D1** (`--inclusive` cannot be turned off), the one that will bite a revert script. D9 is new (2026-12-12, found by T5): `first_prompt` is a
       harness block, and the fix is to attribute by `turn_context` the way `turn_index` already does.
       Each is output-visible, so each is its own commit with a regenerated golden, never inside a port.
 - [x] **T5 · a fixture that is nobody's diary** — landed 2026-12-12. The fixture is now
@@ -95,9 +95,9 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
 - [ ] **T3 · the seven open defects** — the only feature-ish ticket whose tests already exist: they are
       the seven `xfail(strict=True)` cases in `tests/test_defects.py` (D1, D2, D3, D4, D5, D8, D9), one
       per row of docs/PROTOCOL.md#known-defects. Each fix flips one xfail to a pass and must delete its
-      marker; a fix that lands without deleting one is wrong. D5 (`free --json` exits 0 while busy) is
-      the one that bites a scheduler, and D1 (`--inclusive` cannot be turned off) is the one that will
-      bite a revert script — those two first. D9 is new (2026-12-12, found by T5): `first_prompt` is a
+      marker; a fix that lands without deleting one is wrong. **D5 landed 2026-12-12** (`free --json`
+      exited 0 while busy — the one that bites a scheduler). Next is
+      **D1** (`--inclusive` cannot be turned off), the one that will bite a revert script. D9 is new (2026-12-12, found by T5): `first_prompt` is a
       harness block, and the fix is to attribute by `turn_context` the way `turn_index` already does.
       Each is output-visible, so each is its own commit with a regenerated golden, never inside a port.
 - [ ] **D10 · `tail --json` ignores `--bytes`** — characterised in

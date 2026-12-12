@@ -170,17 +170,24 @@ def free(args, statuses):
     return rc, out.get("s", "")
 
 
-def test_d5_characterisation_free_json_loses_the_count():
-    """One active thread: the human report is right and exits 1; `--json` prints the rows and
-    exits 0 as if nothing were running, because the filter swallowed the flag."""
+def test_d5_free_reports_busy_in_both_faces():
+    """One active thread: the human report and `--json` agree, and both exit 1.
+
+    It used to be that `free --json` took `--json` as the positional filter (cli read the
+    filter before the flag was stripped), so it counted nothing and exited 0 while busy.
+    """
     rc, text = free([], {"t1": "active"})
     assert "BUSY: loaded 1, live 1" in text and rc == 1
-    assert free(["--json"], {"t1": "active"})[0] == 0         # D5: busy, and it says free
+    rc, text = free(["--json"], {"t1": "active"})
+    assert rc == 1 and '"status": "active"' in text
 
 
-@pytest.mark.xfail(strict=True, reason="D5: `free --json` reads its filter before --json is stripped")
-def test_d5_free_json_should_exit_1_while_busy():
-    assert free(["--json"], {"t1": "active"})[0] == 1
+def test_d5_free_filter_still_filters_after_a_flag():
+    """A positional filter still works, and a flag in front of it is not the filter."""
+    assert free(["t1"], {"t1": "active", "t2": "idle"})[0] == 1
+    assert free(["other"], {"t1": "active", "t2": "idle"})[0] == 0
+    assert free(["--json", "t1"], {"t1": "active", "t2": "idle"})[0] == 1
+    assert free(["--json", "other"], {"t1": "active", "t2": "idle"})[0] == 0
 
 
 def test_free_is_0_when_everything_is_idle():

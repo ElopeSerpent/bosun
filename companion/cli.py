@@ -5,9 +5,9 @@ formats, same exit codes. `--json` is a *global* flag and must come before the s
 because that is where v0 put it on the parser and every caller in the room already types it
 that way (`companion --json threads`). Changing it is a breaking change, not a fix.
 
-Live-face rendering is ported with v0's argument-order defect left in place and pinned in
-tests (docs/PROTOCOL.md#known-defects, D5): the positional filter is read before `--json` is
-stripped, so `free --json` reports live=0 whatever the server says.
+Live-face rendering follows v0 except where a defect is named and fixed: on this face
+`--json` comes *after* the subcommand (`companion free --json` — the parser never sees these
+commands), and since D5 a flag there is never mistaken for the positional filter.
 """
 import argparse
 import asyncio
@@ -125,13 +125,17 @@ async def _live(cmd, args, server=None):
     """One connection, one command. Rendering here so the transport stays print-free.
 
     `server` is injected by tests (a fake with the same four methods); it is never a second client.
+    A `--json` after the subcommand is a flag, never the filter (D5).
     """
     ctx = server if server is not None else C.AppServer()
     async with ctx as srv:
         await srv.hello()
 
         if cmd in ("live", "free"):
-            filt = args[0] if args else ""
+            # D5: the filter is the first *positional* argument. Reading args[0] swallowed a
+            # leading `--json`, so `free --json` filtered on the literal "--json", counted
+            # nothing, and exited 0 while the server was busy.
+            filt = next((a for a in args if not a.startswith("-")), "")
             rows = []
             for tid in await srv.loaded():
                 t, st = await srv.status(tid)
