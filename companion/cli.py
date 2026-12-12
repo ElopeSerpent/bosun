@@ -87,12 +87,18 @@ def cmd_tail(a):
         P.die("no turns", P.EXIT_NOMATCH)
     if a.json:
         out = _json(rows[-a.n:])
-        # D10 (2026-12-12): `--bytes` used to be applied in the human branch only, so `--json` printed
-        # 7 151 bytes under a 900-byte budget and the caller believed the cap. A budget this command
-        # cannot meet is an error, not a formatting opinion: catch it and write to a file.
-        if len(out) > a.bytes:
-            P.die("tail --json is %d bytes, over --bytes %d: lower -n, raise --bytes, or write it to a "
-                  "file" % (len(out), a.bytes), P.EXIT_ERROR)
+        # D10 (2026-12-12): `--json` used to ignore its budget entirely and print 7 151 bytes under a
+        # "900-byte" flag, which is worse than being big -- the caller believed the cap and read a whole
+        # document it thought was small. Over budget is an error, not a formatting opinion: take the
+        # failure, then write it to a file.
+        #
+        # `--max-output` is a separate flag on purpose. `--bytes` is a per-item terminal cap (900 chars
+        # of one prompt, so a `tail` fits on a screen); the size of a JSON document is a different
+        # quantity and reusing the flag made the default path fail every time, which teaches callers
+        # to stop passing it -- and a guard nobody passes is a guard that is dead.
+        if len(out) > a.max_output:
+            P.die("tail --json is %d bytes, over --max-output %d: lower -n or write it to a file"
+                  % (len(out), a.max_output), P.EXIT_ERROR)
         print(out)
         return 0
     for r in rows[-a.n:]:
@@ -189,7 +195,9 @@ def build_parser():
     p.add_argument("--days", type=int, default=5); p.add_argument("--max-hits", type=int, default=25)
     p.add_argument("--snippet", type=int, default=160); p.set_defaults(fn=cmd_grep)
     p = sub.add_parser("tail"); p.add_argument("thread"); p.add_argument("-n", type=int, default=2)
-    p.add_argument("--bytes", type=int, default=900); p.set_defaults(fn=cmd_tail)
+    p.add_argument("--bytes", type=int, default=900)
+    p.add_argument("--max-output", type=int, default=65536)
+    p.set_defaults(fn=cmd_tail)
     p = sub.add_parser("stats"); p.add_argument("thread"); p.set_defaults(fn=cmd_stats)
     return ap
 

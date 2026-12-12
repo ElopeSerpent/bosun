@@ -34,8 +34,7 @@ def test_stats_matches_golden():
 
 
 def test_tail_matches_golden():
-    # --bytes 9000: since D10 the JSON path honours the budget and this fixture's turn needs 7 151.
-    p = cli("--json", "tail", THREAD, "-n", "2", "--bytes", "9000")
+    p = cli("--json", "tail", THREAD, "-n", "2")
     assert p.returncode == 0
     assert p.stdout.strip() == golden("tail")
 

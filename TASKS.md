@@ -41,9 +41,10 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       where the prompt should be) and **D10** (`tail --json` ignores `--bytes`; the bound is `-n`).
       A second fixture is worth having only if it *rolled over* — 2-3 turns and a `compacted` record.
 
-- [x] **D10 · `tail --json` honours `--bytes`** — fixed 2026-12-12 on Andre's ruling: an over-budget JSON
-      read is an error, not a formatting opinion. `--json` now exits 1 with one line when the rendered
-      output exceeds `--bytes`, so an oversized read goes to a file and gets analysed there. Tests:
+- [x] **D10 · `tail --json` honours a budget** — fixed 2026-12-12. An over-budget JSON read is an
+      error, not a formatting opinion: over `--max-output` (default 65 536) it exits 1 with one line, so
+      the oversized read goes to a file and gets analysed there. `--bytes` keeps its old meaning (the
+      per-item cap on the human branch) — reusing it made the default call fail every time. Tests:
       `test_tail_json_refuses_when_it_is_longer_than_the_budget` (exit 1, one line, names the budget) and
       `test_tail_json_prints_when_it_fits_the_budget`. `make equiv` lists the v0 divergence by name.
 

@@ -100,17 +100,20 @@ def test_tail_bounds_by_number_of_turns(tmp_path):
 
 
 def test_tail_json_refuses_when_it_is_longer_than_the_budget():
-    """D10, fixed 2026-12-12. The fixture's turn carries a 6 789-char prompt, so the default 900 cannot
-    hold it; printing 7 151 bytes under a 900-byte budget was the bug, not the size. One line on stderr,
-    exit 1 -- the same error contract as every other failure."""
-    p = cli("--json", "tail", THREAD, "-n", "1")
+    """D10, fixed 2026-12-12. The bug was not size, it was believing a budget that nothing enforced:
+    `--json` printed 7 151 bytes under a flag that said 900. Over `--max-output` is an error now --
+    one line, exit 1, the same contract as every other failure -- so a read that will not fit goes to
+    a file instead of arriving whole under a lie."""
+    p = cli("--json", "tail", THREAD, "-n", "1", "--max-output", "4000")
     assert p.returncode == 1
     assert p.stderr.startswith("companion: tail --json is ") and p.stderr.count("\n") == 1
-    assert "over --bytes 900" in p.stderr
+    assert "over --max-output 4000" in p.stderr
 
 
-def test_tail_json_prints_when_it_fits_the_budget():
-    p = cli("--json", "tail", THREAD, "-n", "1", "--bytes", "9000")
+def test_tail_json_prints_within_its_default_budget():
+    """7 151 bytes on the fixture, 65 536 by default: the ordinary call works, the pathological one fails.
+    `--bytes` stays what it always was -- the per-item cap on the human branch."""
+    p = cli("--json", "tail", THREAD, "-n", "1")
     assert p.returncode == 0
     assert json.loads(p.stdout)[0]["turn_id"] == TURN_1
 
