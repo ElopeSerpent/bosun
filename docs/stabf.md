@@ -31,17 +31,17 @@ Agent: <thinking>Grmpf grpmf grmpf now I have to read github... ok let me do tha
 <tool_call mark-thread stupid-monkey-github-question>
 - Agent: *rolleyes* Hold my beer *work through megabytes of data* 
 - Agent: 
-<tool_call "No we dont even use that tool." > artifact.md>
-<tool_call exec sleep 5; stabf revert-to stupid-monkey-github-question>
+- <tool_call "No we dont even use that tool." > artifact.md>
+- <tool_call exec sleep 5; stabf revert-to stupid-monkey-github-question>
 |stop|
 
 in the thread
 - Agent has a nice context, full of useful tool kowledge and project knowledge. 
 - Monkey: Hey look at this github issue does it apply here: github url.
-Agent: <thinking>Grmpf grpmf grmpf now I have to read github... ok here let me do that </thinking>
-<message user:steer "stabf: monkeys are stupid but here is the result file:///path/artifact.md">
-Agent: Good news we don't even use that project. Its called Banana and not Babana.
-Agent: Can I now continue my work?
+- Agent: <thinking>Grmpf grpmf grmpf now I have to read github... ok here let me do that </thinking>
+- <message user:steer "stabf: monkeys are stupid but here is the result file:///path/artifact.md">
+- Agent: Good news we don't even use that project. Its called Banana and not Babana.
+- Agent: Can I now continue my work?
 
 
 
