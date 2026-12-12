@@ -30,7 +30,6 @@ genp() {                                 # genp NAME <args...>  — source: the 
         "$name" "$(wc -c < "$G/$name.json")"
 }
 
-gen threads --json threads
 gen turns   --json turns "$THREAD"
 # D7 (stats --json was indented, everything else compact) was fixed 2026-12-12,
 # so its golden is the package's output — the one place a golden is not v0.
@@ -43,3 +42,7 @@ genp tail   --json tail "$THREAD" -n 2 --json-file -
 # 36-char thread id where v0 reports a filename. Both are visible in the one real hit in the fixture
 # (`developer` text at ordinal 2: 2 494 chars under a 160 budget).
 genp grep   --json grep --days 0 --role developer instructions
+# threads is the package's fourth golden (D9, fixed 2026-12-12): `first_prompt` is the human prompt now,
+# and the pinned v0 takes the first `role=user` record, which in a real rollout is `environment_context`.
+# v0 can never produce the fixed line, so the golden comes from the package.
+genp threads --json threads

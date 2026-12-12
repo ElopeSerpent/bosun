@@ -99,7 +99,7 @@ Census, read off the file (`support/…` recipe in `tests/test_rollout.py`):
 | `response_item`/`reasoning` | 30 | one per request |
 | `response_item`/`function_call` | 30 | all `exec_command` |
 | `response_item`/`function_call_output` | 30 | |
-| `response_item`/`message` | 10 | 6 assistant · 2 developer · 2 **user** (harness block at 4, prompt at 8 → D9) |
+| `response_item`/`message` | 10 | 6 assistant · 2 developer · 2 **user** (harness block at 4, prompt at 8 → D9, fixed) |
 | `token_usage_record` | 30 | one per model request |
 | `session_meta`, `world_state`, `turn_context`, `event_msg`/`task_started`, `/task_complete`, `/token_count` | 1/1/1/1/1/30 | |
 
@@ -139,13 +139,13 @@ number that is. Do not read one as the other.
 
 ### Known defects
 
-Pinned by tests, in the sense that a fix which does not update the test turns the suite red. None of them
-change the file face's numbers; D6 is live-face and its premise is stale.
+Pinned by tests, in the sense that a fix which does not update the test turns the suite red. **One row
+is left**, and it is live-face with a stale premise; everything else on this list was fixed on 2026-12-12
+and is listed below with what it cost.
 
 | id | defect | why it survived |
 | --- | --- | --- |
 | D6 | v0 re-exec'd into `~/.venvs/ws/bin/python` whenever `websockets` was missing; a venv that exists but is broken re-exec'd forever. Now guarded by `COMPANION_REEXEC`. **The premise is stale**: `python3 -c 'import websockets'` → 15.0.1 from Debian `python3-websockets` (measured 2026-12-12), so on this box the re-exec never fires and the branch is dead weight — the venv (`17.4`) is only reachable by naming it (`COMPANION_PYTHON`) | a hang, not a wrong answer, so nothing caught it |
-| D9 | `threads` prints a **harness block** as `first_prompt`: `scan_thread` keeps the first `role=user` record in the file, and a real rollout writes `environment_context` there (fixture ordinal 4) *before* the human prompt (ordinal 8) | the hand-cut fixture had no such record, so nothing distinguished the two until T5 replaced it |
 
 Fixed, each with a test that says so: **D3** — `grep --days N` is a window over the **session date** (from the rollout filename, falling back to mtime), inclusive at both ends: `--days 1` is today alone, and `--days 0` now means *no window*. v0 used the same argument as a file-count switch (non-zero = everything, `0` = the newest 40), which got both ends wrong: it widened a one-day query to the whole archive and silently dropped results at zero. Date comes from the name because these files get copied and a copy keeps its session, not its clock. **D1** — `turns --before X` kept X whatever `--inclusive` said: `type=bool` made `--inclusive false` truthy, so the flag could not turn itself off, and the default was on. `--inclusive` is a real boolean now — bare, `true/1/yes/on`, or `false/0/no/off` — a word that is neither is refused, and **the default is off**, so `--before X` means what it reads as: everything strictly before X. This is the behaviour a revert script needs (one turn too many in that list is one turn of work destroyed). The cut applies only when the boundary is actually found: with no match there is no boundary, and the old all-rows behaviour is kept rather than guessing — see the typo hazard below. **D5** — `free --json` read the positional filter **before** `--json` was stripped, so it filtered on the literal `--json`, counted nothing and exited 0 while the server was busy — the one defect here that a scheduler could be built on and get it backwards. The filter is now the first *positional* argument, so `free --json` and `free NAME --json` both count what the server says; the exit code for busy is 1 in both faces (`tests/test_defects.py`, the xfail is gone). **D2** — a `turn_context` with no `turn_id` made `turns --before X` print a
 Python traceback where the contract is a list of turns. A turn that carries no id matches nothing: it is
@@ -171,6 +171,16 @@ caller is another command, so the test that matters feeds the reported value bac
 `rollout_path` and asks for the file, and does the same for the 16-column prefix the human table
 prints. What the old column gave for free — the session date at a glance — is gone from the grep
 line; `threads` still shows it, and `at` still shows the time.
+**D9** — `threads` printed a harness block where the question should be: `scan_thread` kept the
+first `role=user` record, and a real rollout writes `environment_context` and the `AGENTS.md` floor as
+`role=user` **before** the human prompt (fixture ordinals 4 and 5 against 8), so every row of the table
+opened with markup. Attribution now follows `turn_index` — only a user message after the first
+`turn_context` counts — which is the rule that already makes `turns` correct, so the two commands agree
+by construction rather than by coincidence. Both halves matter: a rollout with no `turn_context` keeps
+the old answer, because there the first user record *is* the prompt; and a window that has a turn and no
+human message after it falls back rather than printing a blank, because `threads` is a table you scan.
+Measured on the 12.12 rollouts: the fixed rule returns the human prompt in every file that has a turn.
+`tests/golden/threads.json` is the fourth golden from the package.
 
 `custom_tool_call` is in `TOOL_CALL_ITEMS` but the fixture has none (2 occurrences across 12 real
 rollouts), so that branch is covered by a synthetic micro-rollout in `tests/test_rollout.py`, not by the

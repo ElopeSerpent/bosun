@@ -49,20 +49,17 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
 
 ## Open
 
-- [ ] **T3 · the open defects** — the only feature-ish ticket whose tests already exist: they are
-      the `xfail(strict=True)` cases in `tests/test_defects.py`, one per row of
-      docs/PROTOCOL.md#known-defects. Each fix flips one xfail to a pass and must delete its marker;
-      a fix that lands without deleting one is wrong. **Landed 2026-12-12: D5** (`free --json` exited 0
-      while busy — the one a scheduler would get backwards), **D1** (`--inclusive` could not turn
-      itself off and the default was on) together with the ruling that a `--before` boundary matching
-      nothing is **refused** (exit 1) rather than "the whole thread", **D3** (`--days` is a window over
-      the session date; `--days 0` is no window), **D8** (a cut `grep` snippet carried no `…`: the text
-      was sliced before `cap()` saw it, so "short" and "there is more" printed alike), **D2** (a
-      `turn_context` with no `turn_id` made `turns --before` answer with a traceback), **D4** (a grep hit
-      named the file where `threads`/`stats` name the thread; the reported value now goes through
-      `thread_id_of()` and round-trips back through `rollout_path`).
-      **Remaining: D9** (`first_prompt` is a harness block; attribute it by `turn_context` the way
-      `turn_index` already does). Output-visible, so its own commit with a regenerated golden.
+- [x] **T3 · the defect batch** — closed 2026-12-12, one commit per defect, each marker deleted in
+      its own commit: **D5** (`free --json` exited 0 while busy — the one a scheduler would get
+      backwards), **D1** (`--inclusive` could not turn itself off and the default was on) together with
+      the ruling that a `--before` boundary matching nothing is **refused** (exit 1) rather than "the
+      whole thread", **D3** (`--days` is a window over the session date; `--days 0` is no window),
+      **D8** (a cut `grep` snippet carried no `…`), **D2** (a `turn_context` with no `turn_id` answered
+      with a traceback), **D4** (a grep hit named the file where `threads`/`stats` name the thread),
+      **D9** (`first_prompt` was a harness block; attributed by `turn_context` the way `turn_index`
+      already does, with the no-`turn_context` fallback kept). `make check` → **75 passed, 0 xfailed**.
+      Tracker copy: serpentina/codex-companion#1. What is left on the known-defects list is **D6** only,
+      and its premise is stale (dead branch on this box).
 
 ## Blocked — no test yet, so no work
 

@@ -50,14 +50,15 @@ def test_turn_attribution_and_counts():
     assert turns[0]["user_prompt"].startswith("Implement the incremental JSONL codec")
 
 
-def test_scan_thread_counts_no_rollover_and_the_first_user_record():
+def test_scan_thread_counts_and_reports_the_human_prompt():
     row = R.scan_thread(fixture_file())
     assert row["thread"] == THREAD
     assert row["turns"] == 1 and row["tool_calls"] == 30 and row["rolls"] == 0
     assert row["last_input_tokens"] == 53277            # the last token_usage_record, not the peak
-    # D9: `scan_thread` takes the first role=user record in the FILE, and in a real exec rollout that
-    # is the harness's `environment_context` block (ordinal 4), not the human prompt (ordinal 8).
-    assert row["first_prompt"].startswith("<environment_context>")
+    # D9 (fixed 2026-12-12): the human prompt is ordinal 8; the records before it that also carry
+    # role=user are the harness's own (`environment_context` at 4, the floor at 5). Attribution follows
+    # `turn_index`, so the table shows what was asked and not the markup that arrived before it.
+    assert row["first_prompt"].startswith("Implement the incremental JSONL codec")
 
 
 def test_stats_counts_requests_tools_and_the_request_series():

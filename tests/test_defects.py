@@ -368,17 +368,33 @@ def test_d8_a_late_hit_is_still_in_the_snippet(tmp_path):
     assert hits[0]["snippet"].endswith("…")
 
 
-# ---- D9: `threads` shows a harness block where the prompt should be ---------------------------------
-def test_d9_characterisation_first_prompt_is_the_environment_context():
-    """`scan_thread` keeps the first `role=user` record in the file. In a real rollout the harness
-    writes its own blocks as `role=user` BEFORE the prompt (here: `environment_context` at ordinal 4;
-    the human prompt is at 8), so the `threads` table shows markup instead of what was asked.
-    `turns` is unaffected: `turn_index` only starts attributing at `turn_context`."""
-    row = R.scan_thread(sorted(FIXTURES.glob("2026/*/*/*.jsonl"))[0])
-    assert row["first_prompt"].startswith("<environment_context>")
-
-
-@pytest.mark.xfail(strict=True, reason="D9: `first_prompt` should be the human prompt, not a harness block")
-def test_d9_first_prompt_should_be_the_human_prompt():
+# ---- D9: `threads` shows the human prompt (fixed 2026-12-12) ---------------------------------------
+def test_d9_first_prompt_is_the_human_prompt():
+    """A real rollout writes its harness blocks as `role=user` BEFORE the prompt (`environment_context`
+    at ordinal 4, the floor at 5, the human at 8), so `scan_thread` printed markup where it should print
+    the question. Attribution now follows `turn_index`: only a user message after the first
+    `turn_context` counts."""
     row = R.scan_thread(sorted(FIXTURES.glob("2026/*/*/*.jsonl"))[0])
     assert row["first_prompt"].startswith("Implement the incremental JSONL codec")
+
+
+def test_d9_a_file_with_no_turn_context_keeps_the_old_answer(tmp_path):
+    """A rollout written before `turn_context` existed has nothing to attribute by, and the first
+    `role=user` record IS the prompt there. The fallback is not a concession, it is the other half of
+    the rule."""
+    root = tree(tmp_path, [rec(0, "response_item", {"type": "message", "role": "user", "content":
+                 [{"type": "input_text", "text": "the prompt, and the only one"}]})])
+    row = R.scan_thread(sorted(root.glob("*/*/*/*.jsonl"))[0])
+    assert row["first_prompt"] == "the prompt, and the only one"
+
+
+def test_d9_a_rolled_window_falls_back_instead_of_going_blank(tmp_path):
+    """A rolled window carries the floor and its own turn, and may hold no human message after the
+    `turn_context` at all. `threads` is a table you scan: a column that is never blank beats a blank
+    that is technically correct."""
+    root = tree(tmp_path, [rec(0, "response_item", {"type": "message", "role": "user", "content":
+                 [{"type": "input_text", "text": "<environment_context> floor</environment_context>"}]}),
+                 rec(1, "turn_context", {"turn_id": "t1"})])
+    row = R.scan_thread(sorted(root.glob("*/*/*/*.jsonl"))[0])
+    assert row["first_prompt"].startswith("<environment_context>")
+    assert row["turns"] == 1

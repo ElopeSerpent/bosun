@@ -29,6 +29,10 @@ fails=0
 intended() {
     case "$1" in
         "--json stats"|"stats"|"--json stats "*"") echo "D7 fixed 2026-12-12: stats --json is compact" ;;
+        # D9 changed `first_prompt` everywhere: v0 prints the harness block that a real rollout writes
+        # as the first role=user record, the package prints what the human typed.
+        "--json threads"|"threads"|"--json threads --limit 1"|"--json threads --limit 5"|"threads --limit 3")
+            echo 'D9 fixed 2026-12-12: `first_prompt` is the human prompt, not v0'"'"'s leading harness block' ;;
         "--json tail -n 3") echo "D10 fixed 2026-12-12: over --bytes is an error, the document goes to --json-file" ;;
         # Two fixes move grep bytes, and both are visible in the same hits: D8 marks every snippet
         # that was cut, and D4 reports the 36-char thread id where v0 reports a filename. The four

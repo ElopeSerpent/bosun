@@ -111,10 +111,21 @@ def turn_index(path):
 
 
 def scan_thread(path, snippet=70):
-    """One row of `threads`: counts a rollover-aware reader wants without opening the file twice."""
+    """One row of `threads`: counts a rollover-aware reader wants without opening the file twice.
+
+    `first_prompt` is what the human typed. A real rollout writes its harness blocks as `role=user`
+    **before** the prompt (`environment_context`, the `AGENTS.md` floor), so the first such record is
+    markup, not a question -- D9. Attribution follows `turn_index`: only a user message that comes
+    **after** the first `turn_context` counts. Measured on 12.12 rollouts, that is the human prompt in
+    every file that has a turn (01a267bc ordinal 10, 01a2689c ordinal 10). A file with no
+    `turn_context` at all, or with no user message after it (a rolled window carries the floor and
+    nothing else), falls back to the first user message: a column that is never blank beats a correct
+    blank.
+    """
     turns = tools = rollovers = 0
     last_tokens = 0
-    first = ""
+    first = ""       # first user message after the first `turn_context`
+    first_any = ""   # first user message anywhere -- the fallback
     for _, d in iter_records(path):
         t, pl = d.get("type"), d.get("payload") or {}
         if t == P.R_TOKEN_USAGE:
@@ -125,8 +136,13 @@ def scan_thread(path, snippet=70):
             rollovers += 1
         elif pl.get("type") in P.TOOL_CALL_ITEMS:
             tools += 1
-        elif not first and pl.get("type") == "message" and pl.get("role") == "user":
-            first = text_of(pl)
+        elif pl.get("type") == "message" and pl.get("role") == "user":
+            txt = text_of(pl)
+            if not first_any:
+                first_any = txt
+            if not first and turns:
+                first = txt
+    first = first or first_any
     return {"thread": thread_id_of(path),
             "mtime": time.strftime("%m-%d %H:%M", time.localtime(os.path.getmtime(path))),
             "turns": turns, "tool_calls": tools, "rolls": rollovers,
