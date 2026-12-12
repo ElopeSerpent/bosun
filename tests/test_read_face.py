@@ -1,0 +1,75 @@
+"""The read face, against goldens generated from the pinned v0 (tests/golden.sh).
+
+These are the four commands the release bar names (#2) plus `tail`. stdout and exit code are the
+contract; a golden is byte-compared after normalizing the one field git cannot store (mtime).
+"""
+import json
+import pathlib
+
+from conftest import THREAD, cli, golden, norm_mtime
+
+
+def test_threads_matches_golden():
+    p = cli("--json", "threads")
+    assert p.returncode == 0
+    assert norm_mtime(p.stdout).strip() == golden("threads")
+
+
+def test_turns_matches_golden():
+    p = cli("--json", "turns", THREAD)
+    assert p.returncode == 0
+    assert p.stdout.strip() == golden("turns")
+
+
+def test_grep_matches_golden():
+    p = cli("--json", "grep", "--role", "developer", "instructions")
+    assert p.returncode == 0
+    assert p.stdout.strip() == golden("grep")
+
+
+def test_stats_matches_golden():
+    p = cli("--json", "stats", THREAD)
+    assert p.returncode == 0
+    assert p.stdout.strip() == golden("stats")
+
+
+def test_tail_matches_golden():
+    p = cli("--json", "tail", THREAD, "-n", "2")
+    assert p.returncode == 0
+    assert p.stdout.strip() == golden("tail")
+
+
+def test_threads_table_header_and_row():
+    p = cli("threads")
+    lines = p.stdout.rstrip("\n").split("\n")
+    assert lines[0].startswith("THREAD")
+    assert len(lines) == 2                      # one rollout in the fixture tree
+    assert p.returncode == 0
+
+
+def test_no_match_exits_2():
+    assert cli("--json", "grep", "nomatch_zzzq").returncode == 2
+    assert json.loads(cli("--json", "grep", "nomatch_zzzq").stdout) == {"matches": 0, "hits": []}
+
+
+def test_unknown_thread_exits_1_with_one_line():
+    p = cli("stats", "00000000-0000-0000-0000-000000000000")
+    assert p.returncode == 1
+    assert p.stderr.startswith("companion: no rollout for thread ")
+    assert p.stderr.count("\n") == 1
+
+
+def test_empty_sessions_dir_exits_2(tmp_path):
+    assert cli("--json", "threads", sessions=tmp_path).returncode == 2
+
+
+def test_json_is_a_global_flag_and_goes_before_the_subcommand():
+    """v0 put `--json` on the top-level parser, so `threads --json` is an argparse usage error and
+    argparse exits 2. Ugly, but callers and hooks already type the working order."""
+    assert cli("threads", "--json").returncode == 2
+
+
+def test_stats_json_is_indented_and_the_others_are_compact():
+    """Characterisation, not approval: D7. One command prints multi-line JSON."""
+    assert "\n  \"requests\"" in cli("--json", "stats", THREAD).stdout
+    assert "\n" not in cli("--json", "threads").stdout.strip()

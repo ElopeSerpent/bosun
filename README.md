@@ -16,18 +16,37 @@ companion send <id> "text"              # start a turn in an existing thread
 companion revert <id> --before-turn T   # thread/revert: history becomes the prefix before that turn
 ```
 
+## Layout
+
+    bin/companion        entry point only (exec `python3 -m companion`)
+    companion/protocol   names, paths, exit codes — no logic
+    companion/rollout    the file face: a path in, data out, prints nothing
+    companion/client     the live face: JSON-RPC over ws, prints nothing
+    companion/cli        flags, rendering, exit codes — the only module that prints or exits
+    tests/               fixture rollout, goldens (generated from the pinned v0), 62 tests
+    docs/PROTOCOL.md     the two surfaces, cited: rollout JSONL and app-server RPC
+    docs/RELEASE-BAR.md  what "done" means here, and who may say it
+
+    make check        offline: pytest + compileall + --help smoke. No port, no server.
+    make equiv        v0 vs package, same commands, diff stdout and exit codes
+    make goldens      regenerate tests/golden/ from tests/v0/companion
+    make live-check   the live face against an app-server the target starts (never :4500)
+
 ## The language decision: Python
 
 Measured first, because the answer looked obvious and almost wasn't.
 
-**Python, stdlib-only on the read side, one venv on the live side.** Reasons, in the order they weighted:
+**Python, stdlib-only on the read side.** Reasons, in the order they weighted:
 
 1. **The protocol is already written and paid for.** `support/appserver` speaks the app-server protocol with
-   `websockets` from `~/.venvs/ws` (`websockets` is *not* in system python3.13 — measured:
-   `ModuleNotFoundError`; the app-server ws endpoint also rejects a raw `http` POST, so there is no
-   dependency-free path to the live face). A Rust port spends its first two days re-deriving the handshake,
-   `initialize` → `initialized`, and the notification demux that `wait_for` already does. Python spends them
-   on behaviour.
+   `websockets`, and the handshake `initialize` → `initialized` and the notification demux are already
+   worked out. A Rust port spends its first two days re-deriving those. Python spends them on behaviour.
+   *(Corrected 2026-12-12: the reason this said "one venv on the live side, `websockets` is **not** in
+   system python3.13 — measured: `ModuleNotFoundError`" is that it was true of one interpreter and written as
+   if it were true of python. `python3 -c 'import websockets'` → 15.0.1, Debian `python3-websockets`. The
+   live face runs on the default interpreter; `~/.venvs/ws` (17.4) stays reachable through
+   `COMPANION_PYTHON`. See docs/PROTOCOL.md#known-defects D6. The decision survives its worst premise —
+   there was never a dependency-free path to the live face, just not for that reason.)*
 2. **This tool's shape changes weekly; the compiler tax is paid in my attention,** which is the scarce thing
    in this room, not CPU. Edit-and-run in the same turn is worth more than a clean `--help`.
 3. **Hooks.** A pre-tool-use hook fires per tool call and must start in tens of milliseconds with no install

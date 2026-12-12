@@ -2,8 +2,10 @@
 
 Facts here are cited, not remembered (docs/RELEASE-BAR.md #3):
   * rollout JSONL  : ~/.codex/sessions/YYYY/MM/DD/rollout-<thread>[_<window>].jsonl
-                     envelope measured 2026-12-12 on a 3467-line rollout:
-                     {ordinal, payload, timestamp, type} (+ `metadata` on some `event_msg`).
+                     envelope {ordinal, payload, timestamp, type}; `metadata` is added on
+                     `response_item` and on nothing else (measured 2026-12-12: 3092/3092 over the
+                     12 newest rollouts, 1464/1464 on one 3467-line rollout). Table of record
+                     types and counts: docs/PROTOCOL.md#rollout-surface.
   * app-server RPC : ws://127.0.0.1:4500, JSON-RPC, one frame per message.
                      Source of truth: ~/work/app-server-schema (293 files under v2/, regenerated
                      2026-12-12 against codex-cli 0.173.0 -- `codex app-server generate-json-schema`
@@ -24,8 +26,9 @@ SESSIONS_ENV = "CODEX_SESSIONS_DIR"
 # Record types, as they appear in the envelope's `type`. Counts per surface are in
 # docs/PROTOCOL.md#rollout-surface.
 R_SESSION_META = "session_meta"
-R_TURN_CONTEXT = "turn_context"          # payload.turn_id -- the only record that carries it, plus
-                                         # token_usage_record (see PROTOCOL.md#turn-attribution)
+R_TURN_CONTEXT = "turn_context"          # payload.turn_id; so do token_usage_record (989/989),
+                                         # retained_context (3/3) and 2153/3193 event_msg -- but never
+                                         # response_item (0/3110). See PROTOCOL.md#turn-attribution
 R_TOKEN_USAGE = "token_usage_record"
 R_COMPACTED = "compacted"                # a rollover; payload carries window_id/window_number
 R_RESPONSE_ITEM = "response_item"        # payload.type: message | reasoning | function_call |
@@ -39,9 +42,15 @@ R_WORLD_STATE = "world_state"
 TOOL_CALL_ITEMS = ("function_call", "custom_tool_call")
 
 # --- live face -------------------------------------------------------------
-URI = "ws://127.0.0.1:4500"
-TOKEN_FILE = "/run/codex/token"
-VENV_PY = os.path.expanduser("~/.venvs/ws/bin/python")   # system python has no `websockets` (11.12)
+# :4500 is the live runtime (this conversation runs on it), so the test seam points at a server
+# the test owns: CODEX_APP_SERVER_URL is also what the upstream test client reads
+# (`codex-app-server-test-client --url`, [env: CODEX_APP_SERVER_URL]).
+URI = os.environ.get("CODEX_APP_SERVER_URL") or "ws://127.0.0.1:4500"
+TOKEN_FILE = os.environ.get("COMPANION_TOKEN_FILE") or "/run/codex/token"
+# v0 re-exec'd into this interpreter when `websockets` was missing. The premise is stale:
+# system python3 has 15.0.1 (Debian python3-websockets), measured 2026-12-12, so this only
+# fires for a stripped interpreter named via COMPANION_PYTHON. PROTOCOL.md#known-defects D6.
+VENV_PY = os.path.expanduser("~/.venvs/ws/bin/python")
 CLIENT_INFO = {"name": "companion", "title": "elope", "version": "0.1"}
 
 # Methods companion calls; params live in <SCHEMA_DIR>/v2/<Name>Params.json.

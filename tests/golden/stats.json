@@ -1,0 +1,16 @@
+{
+  "thread": "01a250ef-7ebb-7990-a7b6-18f93cd84cc0",
+  "requests": 3,
+  "rollovers": 1,
+  "first_request_tokens": 15923,
+  "peak_request_tokens": 72502,
+  "last_request_tokens": 72502,
+  "tool_calls": 2,
+  "by_tool": {
+    "exec_command": 2
+  },
+  "span": [
+    "2026-12-07T14:37:18.666Z",
+    "2026-12-07T17:30:21.586Z"
+  ]
+}

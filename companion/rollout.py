@@ -34,7 +34,9 @@ def rollout_path(tid, root=None):
 
 
 def thread_id_of(path):
-    m = _UUID.search(path)
+    """`path` may be a str or any os.PathLike; the rest of the module is glob/open-based and takes
+    both, so taking both here too (callers in tests and in `support/` hand pathlib paths around)."""
+    m = _UUID.search(os.fspath(path))
     return m.group(1) if m else os.path.basename(path)
 
 
@@ -134,7 +136,7 @@ def scan_threads(limit=15, snippet=70, root=None):
     return [scan_thread(p, snippet) for p in rollout_files(root)[:limit]]
 
 
-def grep_files(pattern, thread=None, days=5, root=None):
+def grep_files(thread=None, days=5, root=None):
     """Which files a grep walks. `days` does not filter by date yet (known defect D3): it either
     means "everything" (non-zero) or "the last 40 files" (zero) -- ported verbatim from v0."""
     if thread:

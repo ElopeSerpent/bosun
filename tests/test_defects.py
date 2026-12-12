@@ -1,0 +1,228 @@
+"""The seven known defects (docs/PROTOCOL.md#known-defects).
+
+Two kinds, deliberately:
+
+* `characterisation` asserts what the code does **now**, so a silent behaviour change inside the port
+  is a red test rather than a surprise next month.
+* `xfail(strict=True)` asserts what the code **should** do. It does not pass, is not counted as
+  passing, and turns the suite red the moment someone fixes it without updating the ticket — which is
+  the point: a fix has to be a decision, not a side effect (RELEASE-BAR #2: no feature before its test).
+"""
+import asyncio
+import json
+import os
+import subprocess
+
+import pytest
+from conftest import FIXTURES, GOLDEN, ROOT, THREAD, TURN_1, TURN_2, cli, rec, tree
+
+from companion import cli as CLI
+from companion import rollout as R
+
+
+# ---- D1: `--inclusive` cannot be turned off (`type=bool` makes "false" truthy) ----------------------
+def test_d1_characterisation_before_is_inclusive_however_you_write_it():
+    assert len(json.loads(cli("--json", "turns", THREAD, "--before", TURN_2).stdout)) == 2
+    assert len(json.loads(cli("--json", "turns", THREAD, "--before", TURN_2,
+                              "--inclusive", "false").stdout)) == 2
+
+
+@pytest.mark.xfail(strict=True, reason="D1: `--before X` keeps X whatever --inclusive says")
+def test_d1_before_is_exclusive_unless_inclusive():
+    assert len(json.loads(cli("--json", "turns", THREAD, "--before", TURN_2).stdout)) == 1
+
+
+@pytest.mark.xfail(strict=True, reason="D1: `--inclusive false` parses as True")
+def test_d1_inclusive_false_excludes():
+    assert len(json.loads(cli("--json", "turns", THREAD, "--before", TURN_2,
+                              "--inclusive", "false").stdout)) == 1
+
+
+def test_before_that_matches_nothing_keeps_everything():
+    """Characterisation of the other edge: no match => the loop never breaks => all rows."""
+    assert len(json.loads(cli("--json", "turns", THREAD, "--before", "ffffffff").stdout)) == 3
+
+
+# ---- D2: a turn_context without turn_id crashes `--before`, and the crash is not one line ----------
+@pytest.fixture()
+def idless(tmp_path):
+    return tree(tmp_path, [rec(0, "turn_context", {}),
+                           rec(1, "turn_context", {"turn_id": "t1"})])
+
+
+def test_d2_characterisation_traceback_on_idless_turn(idless):
+    p = cli("turns", "00000000-0000-0000-0000-000000000001", "--before", "t1", sessions=idless)
+    assert p.returncode == 1
+    assert "Traceback" in p.stderr and "AttributeError" in p.stderr
+
+
+@pytest.mark.xfail(strict=True, reason="D2: the output contract is one line, not a traceback")
+def test_d2_errors_are_one_line(idless):
+    p = cli("turns", "00000000-0000-0000-0000-000000000001", "--before", "t1", sessions=idless)
+    assert p.stderr.startswith("companion: ") and p.stderr.count("\n") == 1
+
+
+def test_turns_without_before_survives_an_idless_turn(idless):
+    """The same file is fine without `--before`: the crash is in the filter, not the index."""
+    assert len(json.loads(cli("--json", "turns", "00000000-0000-0000-0000-000000000001",
+                              sessions=idless).stdout)) == 2
+
+
+# ---- D3: `grep --days` does not filter by date -----------------------------------------------------
+def test_d3_characterisation_days_is_a_file_count_switch(tmp_path):
+    """`--days N` non-zero = every file; `--days 0` = the last 40. Neither is a date, and with 41
+    matching files the difference is visible: 40 vs 41."""
+    root = tree(tmp_path, [])
+    d = sorted(root.glob("*/*/*"))[0]
+    for i in range(41):
+        (d / ("rollout-2026-11-%02dT00-00-00-00000000-0000-0000-0000-00000000%04d.jsonl" % (i + 1, i))
+         ).write_text(json.dumps(rec(0, "response_item", {"type": "message", "role": "user",
+                            "content": [{"type": "input_text", "text": "needle here"}]})) + "\n")
+    hits = {k: json.loads(cli("--json", "grep", "needle", "--days", k, sessions=root).stdout)["matches"]
+            for k in ("0", "1", "99")}
+    assert hits == {"0": 40, "1": 41, "99": 41}
+
+
+@pytest.mark.xfail(strict=True, reason="D3: `--days 1` should mean one day, not every file")
+def test_d3_one_day_should_not_see_every_file(tmp_path):
+    root = tree(tmp_path, [rec(0, "response_item", {"type": "message", "role": "user",
+                                                    "content": [{"type": "input_text",
+                                                                "text": "needle here"}]})])
+    d = sorted(root.glob("*/*/*"))[0]
+    (d / "rollout-2025-01-01T00-00-00-00000000-0000-0000-0000-000000000007.jsonl").write_text(
+        json.dumps(rec(0, "response_item", {"type": "message", "role": "user",
+                                            "content": [{"type": "input_text", "text": "needle here"}]}))
+        + "\n")
+    assert json.loads(cli("--json", "grep", "needle", "--days", "1", sessions=root).stdout)["matches"] == 1
+
+
+# ---- D4: a grep hit's `thread` is a filename, not a thread id --------------------------------------
+def test_d4_characterisation_the_hit_carries_a_truncated_filename():
+    _, hits = R.grep("instructions", role="developer", files=R.grep_files(root=FIXTURES))
+    assert hits[0]["thread"] == "2026-12-07T15-36-42-01a250ef-7ebb-7990-a7b6-18"
+
+
+@pytest.mark.xfail(strict=True, reason="D4: `thread` should be the 36-char id, per docs/PROTOCOL.md")
+def test_d4_the_hit_should_be_a_thread_id():
+    _, hits = R.grep("instructions", role="developer", files=R.grep_files(root=FIXTURES))
+    assert hits[0]["thread"] == THREAD
+
+
+# ---- D5: `free --json` reports live=0 whatever the server says -------------------------------------
+class FakeServer:
+    """The four methods `_live` uses, with the shapes in docs/PROTOCOL.md#app-server-surface."""
+
+    def __init__(self, statuses):
+        self.statuses = statuses
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def hello(self):
+        return None
+
+    async def loaded(self, limit=50):
+        return list(self.statuses)
+
+    async def status(self, tid):
+        return {"name": tid, "path": "/x/%s" % tid}, self.statuses[tid]
+
+
+def free(args, statuses):
+    srv = FakeServer(statuses)
+    out = {}
+
+    class Cap:
+        def __init__(self, real):
+            self.real = real
+
+        def write(self, s):
+            out["s"] = out.get("s", "") + s
+            return len(s)
+
+        def flush(self):
+            pass
+    import sys
+    real, sys.stdout = sys.stdout, Cap(sys.stdout)
+    try:
+        rc = asyncio.run(CLI._live("free", args, server=srv))
+    finally:
+        sys.stdout = real
+    return rc, out.get("s", "")
+
+
+def test_d5_characterisation_free_json_loses_the_count():
+    """One active thread: the human report is right and exits 1; `--json` prints the rows and
+    exits 0 as if nothing were running, because the filter swallowed the flag."""
+    rc, text = free([], {"t1": "active"})
+    assert "BUSY: loaded 1, live 1" in text and rc == 1
+    assert free(["--json"], {"t1": "active"})[0] == 0         # D5: busy, and it says free
+
+
+@pytest.mark.xfail(strict=True, reason="D5: `free --json` reads its filter before --json is stripped")
+def test_d5_free_json_should_exit_1_while_busy():
+    assert free(["--json"], {"t1": "active"})[0] == 1
+
+
+def test_free_is_0_when_everything_is_idle():
+    assert free([], {"t1": "idle", "t2": "notLoaded"})[0] == 0
+
+
+# ---- D6: the venv re-exec, and the stale premise under it -----------------------------------------
+def test_d6_reexec_guard_stops_the_loop(monkeypatch):
+    """COMPANION_REEXEC=1 means "we already re-exec'd once", so the second pass names the
+    interpreter and leaves instead of exec'ing forever (v0 had no such guard)."""
+    from companion import cli as _c
+    monkeypatch.setenv("COMPANION_REEXEC", "1")
+    with pytest.raises(SystemExit) as e:
+        _c._reexec_for_websockets(["live"])
+    assert e.value.code == 1
+
+
+def test_d6_no_venv_is_named_not_executed(monkeypatch):
+    from companion import cli as _c
+    import os as _os
+    monkeypatch.delenv("COMPANION_REEXEC", raising=False)
+    monkeypatch.setattr(_os.path, "exists", lambda p: False)
+    with pytest.raises(SystemExit) as e:
+        _c._reexec_for_websockets(["live"])
+    assert e.value.code == 1
+
+
+def test_live_face_without_a_token_dies_in_one_line():
+    """The premise under D6 was "system python has no websockets" — it does (15.0.1, Debian
+    `python3-websockets`), so the default interpreter takes the live path directly. It must still
+    fail as one line, and must never open a socket here: no token file, and :4500 is the live runtime.
+    """
+    env = dict(os.environ, COMPANION_TOKEN_FILE="/nonexistent/companion-token")
+    env.pop("CODEX_APP_SERVER_URL", None)
+    q = subprocess.run([str(ROOT / "bin" / "companion"), "live"], capture_output=True,
+                       text=True, env=env, cwd=str(ROOT), timeout=30)
+    assert q.returncode == 1
+    assert q.stderr.startswith("companion: ") and "Traceback" not in q.stderr
+
+
+# ---- D8: a cut grep snippet is indistinguishable from a whole one ----------------------------------
+@pytest.fixture()
+def long_message(tmp_path):
+    """One user message, 500 chars, so any snippet of 40 is a cut."""
+    return tree(tmp_path, [rec(0, "response_item", {"type": "message", "role": "user", "content":
+                [{"type": "input_text", "text": "needle " + ("abcdefghij " * 45)}]})])
+
+
+def test_d8_characterisation_the_cut_is_invisible(long_message):
+    msg = json.loads(open(sorted(long_message.glob("*/*/*/*.jsonl"))[0]).readline())
+    msg_len = len(msg["payload"]["content"][0]["text"])
+    _, hits = R.grep("needle", files=R.grep_files(root=long_message), snippet=40)
+    assert len(hits) == 1
+    assert len(hits[0]["snippet"]) <= 40 < msg_len            # 400-odd chars were dropped
+    assert not hits[0]["snippet"].endswith("…")               # and nothing says so
+
+
+@pytest.mark.xfail(strict=True, reason="D8: grep slices before capping, so `…` never appears")
+def test_d8_a_cut_snippet_should_be_marked(long_message):
+    _, hits = R.grep("needle", files=R.grep_files(root=long_message), snippet=40)
+    assert hits[0]["snippet"].endswith("…")
