@@ -86,7 +86,14 @@ def cmd_tail(a):
     if not rows:
         P.die("no turns", P.EXIT_NOMATCH)
     if a.json:
-        print(_json(rows[-a.n:]))
+        out = _json(rows[-a.n:])
+        # D10 (2026-12-12): `--bytes` used to be applied in the human branch only, so `--json` printed
+        # 7 151 bytes under a 900-byte budget and the caller believed the cap. A budget this command
+        # cannot meet is an error, not a formatting opinion: catch it and write to a file.
+        if len(out) > a.bytes:
+            P.die("tail --json is %d bytes, over --bytes %d: lower -n, raise --bytes, or write it to a "
+                  "file" % (len(out), a.bytes), P.EXIT_ERROR)
+        print(out)
         return 0
     for r in rows[-a.n:]:
         print("turn %s  tools=%d in_tok=%d" % (r["turn_id"], r["tool_calls"], r["input_tokens"]))

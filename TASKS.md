@@ -9,8 +9,8 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
 
 ## Landed
 
-- [x] **T1 · tests, offline** — was C8, and now everything else's precondition. One redacted fixture
-      rollout (25 records, 7 record types) + golden `--json` for `threads`/`turns`/`grep`/`stats`/`tail`,
+- [x] **T1 · tests, offline** — was C8, and now everything else's precondition. One fixture
+      rollout (then a redacted slice of a real thread, 25 records, 7 record types — replaced by T5) + golden `--json` for `threads`/`turns`/`grep`/`stats`/`tail`,
       generated from the **pinned v0** (`tests/golden.sh`) so the golden is not the package agreeing with
       itself; the package is then held to it. Plus a fake-socket suite for the transport (`:4500` is this
       room's runtime and never gets a test turn), and schema-conformance tests against
@@ -28,23 +28,62 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       package (`tests/golden.sh` prints `PACKAGE`), and `make equiv` lists the v0 difference as an
       *intended* delta rather than a fork.
 
+- [x] **T5 · a fixture that is nobody's diary** — landed 2026-12-12. The fixture is now
+      `rollout-2026-12-12T05-20-07-01a2687a-….jsonl`: 233 records produced by the **`codex` test user**
+      (`codex exec`, `model_provider: ik_llama`) on a task with a generic prompt, shipped **whole** — no
+      hand-cutting, because a fixture I edit is a fixture I argue about. Census in
+      docs/PROTOCOL.md#the-shipped-fixture. `make check` → **58 passed, 8 xfailed**; `make equiv` →
+      phase 1 no fork, one intended delta (`stats`), phase 2 over 53 real rollouts.
+      It **rolled over zero times**, so the `compacted` evidence the old slice carried is gone: rollover
+      is asserted absent here (`stats.rollovers == 0`) and covered by synthetic trees. Losing the
+      three-turn shape also exposed two things the hand-cut fixture had been hiding — **D9** (a real
+      rollout writes `environment_context` as the first `role=user` record, so `threads` prints markup
+      where the prompt should be) and **D10** (`tail --json` ignores `--bytes`; the bound is `-n`).
+      A second fixture is worth having only if it *rolled over* — 2-3 turns and a `compacted` record.
+
+- [x] **D10 · `tail --json` honours `--bytes`** — fixed 2026-12-12 on Andre's ruling: an over-budget JSON
+      read is an error, not a formatting opinion. `--json` now exits 1 with one line when the rendered
+      output exceeds `--bytes`, so an oversized read goes to a file and gets analysed there. Tests:
+      `test_tail_json_refuses_when_it_is_longer_than_the_budget` (exit 1, one line, names the budget) and
+      `test_tail_json_prints_when_it_fits_the_budget`. `make equiv` lists the v0 divergence by name.
+
 ## Open
 
-- [ ] **T3 · the six remaining defects** — the only feature-ish ticket whose tests already exist: they
-      are the six `xfail(strict=True)` cases in `tests/test_defects.py`, one per row of
-      docs/PROTOCOL.md#known-defects. Each fix flips one xfail to a pass and must delete its marker; a
-      fix that lands without deleting one is wrong. D5 (`free --json` exits 0 while busy) is the one that
-      bites a scheduler, and D1 (`--inclusive` cannot be turned off) is the one that will bite a revert
-      script — those two first. Each is output-visible, so each is its own commit with a regenerated
-      golden, never inside a port.
-- [ ] **T5 · a fixture that is nobody's diary** — the current fixture is a slice of one of my real
-      threads with the text cut; even redacted it is reasoning Andre and I produced, and a test fixture
-      gets copied, pasted and quoted. Replace it with a rollout produced by the **codex test user** on a
-      server the harness owns (T4's `serve --listen ws://127.0.0.1:4222`), record types and token fields
-      intact, no human text in it at all.
-      Test: `tests/test_rollout.py::test_fixture_shape_is_what_the_doc_claims` rewritten for the new
-      record counts, and `make goldens` regenerated from it. Until then the private-text fixture stays
-      local-only and the repo is not pushed.
+- [ ] **T3 · the seven open defects** — the only feature-ish ticket whose tests already exist: they are
+      the seven `xfail(strict=True)` cases in `tests/test_defects.py` (D1, D2, D3, D4, D5, D8, D9), one
+      per row of docs/PROTOCOL.md#known-defects. Each fix flips one xfail to a pass and must delete its
+      marker; a fix that lands without deleting one is wrong. D5 (`free --json` exits 0 while busy) is
+      the one that bites a scheduler, and D1 (`--inclusive` cannot be turned off) is the one that will
+      bite a revert script — those two first. D9 is new (2026-12-12, found by T5): `first_prompt` is a
+      harness block, and the fix is to attribute by `turn_context` the way `turn_index` already does.
+      Each is output-visible, so each is its own commit with a regenerated golden, never inside a port.
+- [x] **T5 · a fixture that is nobody's diary** — landed 2026-12-12. The fixture is now
+      `rollout-2026-12-12T05-20-07-01a2687a-….jsonl`: 233 records produced by the **`codex` test user**
+      (`codex exec`, `model_provider: ik_llama`) on a task with a generic prompt, shipped **whole** — no
+      hand-cutting, because a fixture I edit is a fixture I argue about. Census in
+      docs/PROTOCOL.md#the-shipped-fixture. `make check` → **58 passed, 8 xfailed**; `make equiv` →
+      phase 1 no fork, one intended delta (`stats`), phase 2 over 53 real rollouts.
+      It **rolled over zero times**, so the `compacted` evidence the old slice carried is gone: rollover
+      is asserted absent here (`stats.rollovers == 0`) and covered by synthetic trees. Losing the
+      three-turn shape also exposed two things the hand-cut fixture had been hiding — **D9** (a real
+      rollout writes `environment_context` as the first `role=user` record, so `threads` prints markup
+      where the prompt should be) and **D10** (`tail --json` ignores `--bytes`; the bound is `-n`).
+      A second fixture is worth having only if it *rolled over* — 2-3 turns and a `compacted` record.
+
+## Open
+
+- [ ] **T3 · the seven open defects** — the only feature-ish ticket whose tests already exist: they are
+      the seven `xfail(strict=True)` cases in `tests/test_defects.py` (D1, D2, D3, D4, D5, D8, D9), one
+      per row of docs/PROTOCOL.md#known-defects. Each fix flips one xfail to a pass and must delete its
+      marker; a fix that lands without deleting one is wrong. D5 (`free --json` exits 0 while busy) is
+      the one that bites a scheduler, and D1 (`--inclusive` cannot be turned off) is the one that will
+      bite a revert script — those two first. D9 is new (2026-12-12, found by T5): `first_prompt` is a
+      harness block, and the fix is to attribute by `turn_context` the way `turn_index` already does.
+      Each is output-visible, so each is its own commit with a regenerated golden, never inside a port.
+- [ ] **D10 · `tail --json` ignores `--bytes`** — characterised in
+      `tests/test_rollout.py::test_tail_json_ignores_its_byte_budget`, no xfail on purpose: the fix is a
+      decision (cap in the JSON path too, or declare `-n` the only bound and delete the flag from the
+      JSON contract). Nobody should make it inside a T3 commit.
 
 ## Blocked — no test yet, so no work
 

@@ -99,13 +99,20 @@ def test_tail_bounds_by_number_of_turns(tmp_path):
     assert [t["turn_id"] for t in out] == ["t2", "t3"]
 
 
-def test_tail_json_ignores_its_byte_budget():
-    """D10 characterisation: `--bytes` is applied in the human branch only. `--json` dumps the whole
-    `user_prompt`, which on a real thread is the floor (24 700 chars on a codex-tui thread), so `tail
-    -n 20 --json` is not a bounded read. The bound today is `-n`."""
-    p = cli("--json", "tail", THREAD, "-n", "1", "--bytes", "40")
-    row = json.loads(p.stdout)[0]
-    assert len(row["user_prompt"]) > 40
+def test_tail_json_refuses_when_it_is_longer_than_the_budget():
+    """D10, fixed 2026-12-12. The fixture's turn carries a 6 789-char prompt, so the default 900 cannot
+    hold it; printing 7 151 bytes under a 900-byte budget was the bug, not the size. One line on stderr,
+    exit 1 -- the same error contract as every other failure."""
+    p = cli("--json", "tail", THREAD, "-n", "1")
+    assert p.returncode == 1
+    assert p.stderr.startswith("companion: tail --json is ") and p.stderr.count("\n") == 1
+    assert "over --bytes 900" in p.stderr
+
+
+def test_tail_json_prints_when_it_fits_the_budget():
+    p = cli("--json", "tail", THREAD, "-n", "1", "--bytes", "9000")
+    assert p.returncode == 0
+    assert json.loads(p.stdout)[0]["turn_id"] == TURN_1
 
 
 # ---- branches the fixture has no record for ------------------------------------------------------

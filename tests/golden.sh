@@ -36,4 +36,6 @@ gen grep    --json grep --role developer instructions
 # D7 (stats --json was indented, everything else compact) was fixed 2026-12-12,
 # so its golden is the package's output — the one place a golden is not v0.
 genp stats  --json stats "$THREAD"
-gen tail    --json tail "$THREAD" -n 2
+# --bytes 9000 because D10 (2026-12-12): `--json` now refuses above its budget, and the fixture's single
+# turn needs 7 151. The v0 ignores the flag, so the golden is the same bytes either way.
+gen tail    --json tail "$THREAD" -n 2 --bytes 9000

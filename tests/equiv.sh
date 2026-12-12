@@ -29,6 +29,7 @@ fails=0
 intended() {
     case "$1" in
         "--json stats"|"stats"|"--json stats "*"") echo "D7 fixed 2026-12-12: stats --json is compact" ;;
+        "--json tail -n 3") echo "D10 fixed 2026-12-12: --json refuses above --bytes instead of ignoring it" ;;
         *) return 1 ;;
     esac
 }
