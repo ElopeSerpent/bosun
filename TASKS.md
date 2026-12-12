@@ -74,7 +74,14 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       per row of docs/PROTOCOL.md#known-defects. Each fix flips one xfail to a pass and must delete its
       marker; a fix that lands without deleting one is wrong. **D5 landed 2026-12-12** (`free --json`
       exited 0 while busy — the one that bites a scheduler). Next is
-      **D1** (`--inclusive` cannot be turned off), the one that will bite a revert script. D9 is new (2026-12-12, found by T5): `first_prompt` is a
+      **D1 landed 2026-12-12** (`--inclusive` could not turn itself off, and the default was on — so
+      `--before X` returned X too, one turn more than a revert script should trust). Remaining: D3 (`--days`
+      is a file count, not a date), D8 (a cut grep snippet carries no `…`), D2 (a `turn_context` without
+      `turn_id` prints a traceback), D4 (a grep hit reports a filename as `thread`), D9 (`first_prompt` is a
+      harness block). **New open question from D1, needs a ruling not a patch:** `--before` with a boundary
+      that matches nothing returns every turn, so a typo'd turn id silently means "the whole thread" —
+      recommendation is to refuse; see docs/PROTOCOL.md.
+       D9 is new (2026-12-12, found by T5): `first_prompt` is a
       harness block, and the fix is to attribute by `turn_context` the way `turn_index` already does.
       Each is output-visible, so each is its own commit with a regenerated golden, never inside a port.
 - [x] **T5 · a fixture that is nobody's diary** — landed 2026-12-12. The fixture is now

@@ -51,12 +51,14 @@ def cmd_threads(a):
 def cmd_turns(a):
     rows = R.turn_index(R.rollout_path(a.thread))
     if a.before:
+        # The cut applies only when the boundary was found. With no match there is no boundary,
+        # and "everything before it" would be a guess (see docs/PROTOCOL.md: the typo hazard).
         out = []
         for r in rows:
-            out.append(r)
             if r["turn_id"].startswith(a.before):
+                rows = out if a.inclusive is False else out + [r]
                 break
-        rows = out[:-1] if a.inclusive is False else out
+            out.append(r)
     if a.json:
         print(_json(rows[-a.limit:] if a.limit else rows))
         return 0 if rows else 2
@@ -188,6 +190,16 @@ def _reexec_for_websockets(argv):
     P.die("websockets missing and no venv at %s" % P.VENV_PY)
 
 
+def _bool(text):
+    """Parse a truthy/falsy word instead of `bool(<string>)`, which is true for "false"."""
+    v = str(text).strip().lower()
+    if v in ("1", "true", "yes", "on"):
+        return True
+    if v in ("0", "false", "no", "off"):
+        return False
+    raise argparse.ArgumentTypeError("expected true/false, got %r" % (text,))
+
+
 def build_parser():
     ap = argparse.ArgumentParser(prog="companion", description=DESCRIPTION)
     ap.add_argument("--json", action="store_true")
@@ -196,7 +208,12 @@ def build_parser():
     p = sub.add_parser("threads"); p.add_argument("--limit", type=int, default=15)
     p.add_argument("--snippet", type=int, default=70); p.set_defaults(fn=cmd_threads)
     p = sub.add_parser("turns"); p.add_argument("thread"); p.add_argument("--limit", type=int, default=0)
-    p.add_argument("--before", default=None); p.add_argument("--inclusive", default=True, type=bool)
+    p.add_argument("--before", default=None)
+    # D1: `type=bool` made every string truthy, so `--inclusive false` meant True and the flag
+    # could not turn itself off. It is now a real boolean: bare `--inclusive` turns it on,
+    # `--inclusive false` (or 0/no/off) turns it off, and the default is OFF, which is what
+    # "--before X" reads as: everything strictly before X.
+    p.add_argument("--inclusive", default=False, nargs="?", const=True, type=_bool)
     p.add_argument("--snippet", type=int, default=90); p.set_defaults(fn=cmd_turns)
     p = sub.add_parser("grep"); p.add_argument("pattern"); p.add_argument("--thread")
     p.add_argument("--role"); p.add_argument("--regex", action="store_true")

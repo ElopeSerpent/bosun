@@ -30,6 +30,10 @@ intended() {
     case "$1" in
         "--json stats"|"stats"|"--json stats "*"") echo "D7 fixed 2026-12-12: stats --json is compact" ;;
         "--json tail -n 3") echo "D10 fixed 2026-12-12: over --bytes is an error, the document goes to --json-file" ;;
+        "turns --before matched"|"--json turns --before matched --inclusive false")
+            echo "D1 fixed 2026-12-12: --before X no longer includes X; v0 could not turn --inclusive off" ;;
+        "turns --before matched --inclusive")
+            echo "D1 fixed 2026-12-12: v0 required a value for --inclusive (bare flag was an argparse error rc 2); the package accepts bare as true" ;;
         *) return 1 ;;
     esac
 }
@@ -86,8 +90,16 @@ cmp2 "grep listConfigs"               grep listConfigs
 cmp2 "--json grep nomatch"           --json grep nomatch_zzzq
 cmp2 "grep --max-hits 1"              grep --max-hits 1 --regex '.'
 cmp2 "--json grep --max-hits 1"      --json grep --max-hits 1 --regex '.'
+# A boundary that matches nothing is the vacuous case (it cuts nothing in either build), so it is
+# kept but it proves nothing on its own.
 cmp2 "turns --before"                  turns $THREAD --before 01a25127
 cmp2 "--json turns --before"         --json turns $THREAD --before 01a25127
+# D1: a boundary that IS the thread's only turn. v0 was always inclusive; the package is exclusive
+# by default and inclusive only when told. `--inclusive` must still agree with v0.
+cmp2 "turns --before matched"                 turns $THREAD --before 01a2687a
+cmp2 "turns --before matched --inclusive"     turns $THREAD --before 01a2687a --inclusive
+cmp2 "--json turns --before matched --inclusive false" \
+     --json turns $THREAD --before 01a2687a --inclusive false
 [ "$fails" -eq 0 ] && echo "phase 1: no fork (intended deltas are listed above as \`delta\`)" \
     || echo "phase 1: $fails UNEXPECTED delta(s)"
 

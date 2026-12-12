@@ -36,21 +36,32 @@ def threeturns(tmp_path):
                            rec(2, "turn_context", {"turn_id": "t3"})])
 
 
-def test_d1_characterisation_before_is_inclusive_however_you_write_it(threeturns):
-    assert len(json.loads(cli("--json", "turns", TID, "--before", "t2", sessions=threeturns).stdout)) == 2
-    assert len(json.loads(cli("--json", "turns", TID, "--before", "t2",
-                              "--inclusive", "false", sessions=threeturns).stdout)) == 2
+def n_rows(threeturns, *args):
+    return len(json.loads(cli("--json", "turns", TID, *args, sessions=threeturns).stdout))
 
 
-@pytest.mark.xfail(strict=True, reason="D1: `--before X` keeps X whatever --inclusive says")
-def test_d1_before_is_exclusive_unless_inclusive(threeturns):
-    assert len(json.loads(cli("--json", "turns", TID, "--before", "t2", sessions=threeturns).stdout)) == 1
+def test_d1_before_is_exclusive_by_default(threeturns):
+    """`--before X` means before X: the boundary turn is not in the output."""
+    assert n_rows(threeturns, "--before", "t2") == 1
 
 
-@pytest.mark.xfail(strict=True, reason="D1: `--inclusive false` parses as True")
-def test_d1_inclusive_false_excludes(threeturns):
-    assert len(json.loads(cli("--json", "turns", TID, "--before", "t2",
-                              "--inclusive", "false", sessions=threeturns).stdout)) == 1
+def test_d1_inclusive_can_be_turned_on_and_off(threeturns):
+    """The flag does what it says in all four writings, including the negations."""
+    assert n_rows(threeturns, "--before", "t2", "--inclusive") == 2
+    assert n_rows(threeturns, "--before", "t2", "--inclusive", "true") == 2
+    assert n_rows(threeturns, "--before", "t2", "--inclusive", "false") == 1
+    assert n_rows(threeturns, "--before", "t2", "--inclusive", "0") == 1
+
+
+def test_d1_inclusive_without_before_is_harmless(threeturns):
+    """With no boundary the flag has nothing to include: all three turns, exit 0."""
+    assert n_rows(threeturns, "--inclusive") == 3
+
+
+def test_d1_a_word_that_is_not_a_boolean_is_an_error(threeturns):
+    """It refuses rather than guessing: `bool("maybe")` was the original sin."""
+    assert cli("--json", "turns", TID, "--before", "t2",
+               "--inclusive", "maybe", sessions=threeturns).returncode == 2
 
 
 def test_before_that_matches_nothing_keeps_everything(threeturns):
