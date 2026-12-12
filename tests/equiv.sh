@@ -32,6 +32,8 @@ intended() {
         "--json tail -n 3") echo "D10 fixed 2026-12-12: over --bytes is an error, the document goes to --json-file" ;;
         "turns --before matched"|"--json turns --before matched --inclusive false")
             echo "D1 fixed 2026-12-12: --before X no longer includes X; v0 could not turn --inclusive off" ;;
+        "turns --before"|"--json turns --before")
+            echo "ruled 2026-12-12: a boundary that matches nothing is refused (rc 1); v0 returned every turn" ;;
         "turns --before matched --inclusive")
             echo "D1 fixed 2026-12-12: v0 required a value for --inclusive (bare flag was an argparse error rc 2); the package accepts bare as true" ;;
         *) return 1 ;;

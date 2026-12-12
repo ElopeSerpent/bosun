@@ -11,6 +11,7 @@ Two kinds, deliberately:
 import asyncio
 import builtins
 import contextlib
+import datetime
 import json
 import os
 import subprocess
@@ -109,31 +110,58 @@ def test_turns_without_before_survives_an_idless_turn(idless):
 
 
 # ---- D3: `grep --days` does not filter by date -----------------------------------------------------
-def test_d3_characterisation_days_is_a_file_count_switch(tmp_path):
-    """`--days N` non-zero = every file; `--days 0` = the last 40. Neither is a date, and with 41
-    matching files the difference is visible: 40 vs 41."""
-    root = tree(tmp_path, [])
-    d = sorted(root.glob("*/*/*"))[0]
-    for i in range(41):
-        (d / ("rollout-2026-11-%02dT00-00-00-00000000-0000-0000-0000-00000000%04d.jsonl" % (i + 1, i))
-         ).write_text(json.dumps(rec(0, "response_item", {"type": "message", "role": "user",
-                            "content": [{"type": "input_text", "text": "needle here"}]})) + "\n")
+NEEDLE = json.dumps(rec(0, "response_item", {"type": "message", "role": "user",
+                              "content": [{"type": "input_text", "text": "needle here"}]})) + "\n"
+
+
+def dated_tree(tmp_path, dates):
+    """A sessions root with one needle rollout per date string, laid out YYYY/MM/DD/."""
+    root = tmp_path / "sessions"
+    for i, ds in enumerate(dates):
+        y, m, d = ds.split("-")
+        day = root / y / m / d
+        day.mkdir(parents=True, exist_ok=True)
+        (day / ("rollout-%sT00-00-00-00000000-0000-0000-0000-00000000000%d.jsonl" % (ds, i))
+         ).write_text(NEEDLE)
+    return root
+
+
+def test_d3_days_is_a_window_over_the_session_date(tmp_path):
+    """A 400-day-old rollout is out of a 30-day window; `--days 0` has no window at all.
+
+    The dates come from today so this cannot rot: the old file is always far outside, the new
+    one always inside. `--days 0` used to mean "the newest 40", which silently dropped results.
+    """
+    today = datetime.date.today()
+    root = dated_tree(tmp_path, [today.strftime("%Y-%m-%d"),
+                                 (today - datetime.timedelta(days=400)).strftime("%Y-%m-%d")])
     hits = {k: json.loads(cli("--json", "grep", "needle", "--days", k, sessions=root).stdout)["matches"]
-            for k in ("0", "1", "99")}
-    assert hits == {"0": 40, "1": 41, "99": 41}
+            for k in ("30", "0")}
+    assert hits == {"30": 1, "0": 2}
 
 
-@pytest.mark.xfail(strict=True, reason="D3: `--days 1` should mean one day, not every file")
-def test_d3_one_day_should_not_see_every_file(tmp_path):
-    root = tree(tmp_path, [rec(0, "response_item", {"type": "message", "role": "user",
-                                                    "content": [{"type": "input_text",
-                                                                "text": "needle here"}]})])
-    d = sorted(root.glob("*/*/*"))[0]
-    (d / "rollout-2025-01-01T00-00-00-00000000-0000-0000-0000-000000000007.jsonl").write_text(
-        json.dumps(rec(0, "response_item", {"type": "message", "role": "user",
-                                            "content": [{"type": "input_text", "text": "needle here"}]}))
-        + "\n")
-    assert json.loads(cli("--json", "grep", "needle", "--days", "1", sessions=root).stdout)["matches"] == 1
+def test_d3_window_edges_are_inclusive_by_session_date(tmp_path):
+    """`--days N` covers today back to today-(N-1), both ends included; 0 means everything."""
+    ref = datetime.date(2026, 12, 12)
+    root = dated_tree(tmp_path, ["2026-12-12", "2026-12-11", "2026-12-09",
+                                 "2026-12-08", "2026-12-07"])
+    assert len(R.grep_files(days=1, root=root, today=ref)) == 1
+    assert len(R.grep_files(days=4, root=root, today=ref)) == 3
+    assert len(R.grep_files(days=5, root=root, today=ref)) == 4
+    assert len(R.grep_files(days=6, root=root, today=ref)) == 5
+    assert len(R.grep_files(days=0, root=root, today=ref)) == 5
+
+
+def test_d3_session_date_comes_from_the_name_not_the_mtime(tmp_path):
+    """These files get copied; a copy must keep the session it belongs to.
+
+    The file below was written seconds ago and sits in a 2026/12/01 directory, but its name
+    says 2025-01-01, and that is the date the window filters on.
+    """
+    root = tree(tmp_path, [], name="rollout-2025-01-01T00-00-00-%s.jsonl" % THREAD)
+    p = sorted(root.glob("*/*/*/*.jsonl"))[0]
+    assert R.session_date(p) == datetime.date(2025, 1, 1)
+    assert len(R.grep_files(days=30, root=root, today=datetime.date(2026, 12, 12))) == 0
 
 
 # ---- D4: a grep hit's `thread` is a filename, not a thread id --------------------------------------
@@ -281,7 +309,7 @@ def long_message(tmp_path):
 def test_d8_characterisation_the_cut_is_invisible(long_message):
     msg = json.loads(open(sorted(long_message.glob("*/*/*/*.jsonl"))[0]).readline())
     msg_len = len(msg["payload"]["content"][0]["text"])
-    _, hits = R.grep("needle", files=R.grep_files(root=long_message), snippet=40)
+    _, hits = R.grep("needle", files=R.grep_files(root=long_message, days=0), snippet=40)
     assert len(hits) == 1
     assert len(hits[0]["snippet"]) <= 40 < msg_len            # 400-odd chars were dropped
     assert not hits[0]["snippet"].endswith("…")               # and nothing says so
@@ -289,7 +317,7 @@ def test_d8_characterisation_the_cut_is_invisible(long_message):
 
 @pytest.mark.xfail(strict=True, reason="D8: grep slices before capping, so `…` never appears")
 def test_d8_a_cut_snippet_should_be_marked(long_message):
-    _, hits = R.grep("needle", files=R.grep_files(root=long_message), snippet=40)
+    _, hits = R.grep("needle", files=R.grep_files(root=long_message, days=0), snippet=40)
     assert hits[0]["snippet"].endswith("…")
 
 

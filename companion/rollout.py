@@ -7,6 +7,7 @@ Behaviour is a port of the single-file v0 (git b426408), not a redesign: the def
 characterised in tests and listed in docs/PROTOCOL.md#known-defects rather than silently fixed,
 because a golden test cannot pin a moving target and a moved target cannot be reviewed.
 """
+import datetime
 import glob
 import json
 import os
@@ -136,13 +137,39 @@ def scan_threads(limit=15, snippet=70, root=None):
     return [scan_thread(p, snippet) for p in rollout_files(root)[:limit]]
 
 
-def grep_files(thread=None, days=5, root=None):
-    """Which files a grep walks. `days` does not filter by date yet (known defect D3): it either
-    means "everything" (non-zero) or "the last 40 files" (zero) -- ported verbatim from v0."""
+_DATE_IN_NAME = re.compile(r"rollout-(\d{4})-(\d{2})-(\d{2})T")
+
+
+def session_date(path):
+    """The date a rollout belongs to: from its filename, falling back to its mtime.
+
+    The filename wins because these files get copied — a restored or archived rollout keeps its
+    session date in the name, while its mtime becomes the minute it was copied.
+    """
+    name = os.path.basename(os.fspath(path))
+    m = _DATE_IN_NAME.search(name)
+    if m:
+        return datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    return datetime.date.fromtimestamp(os.path.getmtime(os.fspath(path)))
+
+
+def grep_files(thread=None, days=5, root=None, today=None):
+    """Which files a grep walks.
+
+    `days` is a window over the session date (D3, fixed 2026-12-12): the default covers the last
+    five days counting back from today, and `--days 0` means no window at all. v0 used the same
+    argument as a file-count switch — non-zero meant *everything*, zero meant *the newest 40* — so
+    `--days 1` and `--days 999` answered the same question and `--days 0` threw away results.
+    `today` is a seam for tests, not a knob for callers.
+    """
     if thread:
         return [rollout_path(thread, root)]
-    all_files = rollout_files(root)
-    return all_files[:(days and len(all_files)) or 40]
+    files = rollout_files(root)
+    if not days or days <= 0:
+        return files
+    ref = today or datetime.date.today()
+    first = ref - datetime.timedelta(days=days - 1)      # --days 1 is today alone
+    return [p for p in files if first <= session_date(p) <= ref]
 
 
 def grep(pattern, regex=False, role=None, files=None, max_hits=25, snippet=160):

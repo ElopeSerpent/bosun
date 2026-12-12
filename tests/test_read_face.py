@@ -22,7 +22,9 @@ def test_turns_matches_golden():
 
 
 def test_grep_matches_golden():
-    p = cli("--json", "grep", "--role", "developer", "instructions")
+    # --days 0: the golden is a date-independent contract, and the fixture tree has one
+# session whose date will leave any default window eventually.
+    p = cli("--json", "grep", "--days", "0", "--role", "developer", "instructions")
     assert p.returncode == 0
     assert p.stdout.strip() == golden("grep")
 

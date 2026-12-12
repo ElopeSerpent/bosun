@@ -75,8 +75,10 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       marker; a fix that lands without deleting one is wrong. **D5 landed 2026-12-12** (`free --json`
       exited 0 while busy — the one that bites a scheduler). Next is
       **D1 landed 2026-12-12** (`--inclusive` could not turn itself off, and the default was on — so
-      `--before X` returned X too, one turn more than a revert script should trust). Remaining: D3 (`--days`
-      is a file count, not a date), D8 (a cut grep snippet carries no `…`), D2 (a `turn_context` without
+      `--before X` returned X too, one turn more than a revert script should trust), together with the
+      ruling that a `--before` boundary matching nothing is **refused** (exit 1) rather than "the whole
+      thread". **D3 landed 2026-12-12** (`--days` is a window over the session date now; `--days 0` is no
+      window). Remaining: D8 (a cut grep snippet carries no `…`), D2 (a `turn_context` without
       `turn_id` prints a traceback), D4 (a grep hit reports a filename as `thread`), D9 (`first_prompt` is a
       harness block). **New open question from D1, needs a ruling not a patch:** `--before` with a boundary
       that matches nothing returns every turn, so a typo'd turn id silently means "the whole thread" —

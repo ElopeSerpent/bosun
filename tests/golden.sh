@@ -32,7 +32,7 @@ genp() {                                 # genp NAME <args...>  — source: the 
 
 gen threads --json threads
 gen turns   --json turns "$THREAD"
-gen grep    --json grep --role developer instructions
+gen grep    --json grep --days 0 --role developer instructions
 # D7 (stats --json was indented, everything else compact) was fixed 2026-12-12,
 # so its golden is the package's output — the one place a golden is not v0.
 genp stats  --json stats "$THREAD"
