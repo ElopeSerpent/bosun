@@ -195,7 +195,7 @@ def grep(pattern, regex=False, role=None, files=None, max_hits=25, snippet=160):
                 s = max(0, m.start() - 40)
                 hits.append({"thread": tid, "ordinal": ordinal, "turn_id": pl.get("turn_id"),
                              "role": r, "at": d.get("timestamp", "")[11:16],
-                             "snippet": P.cap(txt[s:s + snippet], snippet)})
+                             "snippet": P.cap(txt[s:], snippet)})
     return total, hits
 
 

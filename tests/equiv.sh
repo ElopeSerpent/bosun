@@ -30,6 +30,10 @@ intended() {
     case "$1" in
         "--json stats"|"stats"|"--json stats "*"") echo "D7 fixed 2026-12-12: stats --json is compact" ;;
         "--json tail -n 3") echo "D10 fixed 2026-12-12: over --bytes is an error, the document goes to --json-file" ;;
+        # D8 marks every snippet that was cut, so any grep whose hit sits in a long message changes
+        # bytes — the four below are the fixture cases, and `--json grep --regex` is also phase 2.
+        "grep --role developer"|"--json grep --regex"|"grep --max-hits 1"|"--json grep --max-hits 1")
+            echo "D8 fixed 2026-12-12: a cut snippet ends in …; v0 sliced before capping, so it never marked" ;;
         "turns --before matched"|"--json turns --before matched --inclusive false")
             echo "D1 fixed 2026-12-12: --before X no longer includes X; v0 could not turn --inclusive off" ;;
         "turns --before"|"--json turns --before")

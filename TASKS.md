@@ -24,9 +24,9 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       it yet, so C2/C3 stay blocked (below).
 
 - [x] **T3a · D7 — one JSON shape** — `stats --json` printed indented (2) and nothing else did. Fixed
-      2026-12-12: every command prints `json.dumps(x)`. Its golden is now the one golden taken from the
-      package (`tests/golden.sh` prints `PACKAGE`), and `make equiv` lists the v0 difference as an
-      *intended* delta rather than a fork.
+      2026-12-12: every command prints `json.dumps(x)`. Its golden was the first taken from the package
+      rather than the pinned v0 (`tests/golden.sh` prints `PACKAGE`; `tail` and `grep` have joined it),
+      and `make equiv` lists the v0 difference as an *intended* delta rather than a fork.
 
 - [x] **T5 · a fixture that is nobody's diary** — landed 2026-12-12. The fixture is now
       `rollout-2026-12-12T05-20-07-01a2687a-….jsonl`: 233 records produced by the **`codex` test user**
@@ -47,72 +47,21 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       existed for an hour and was `--bytes` twice. Tests: refuses-and-names-the-way-out, writes-the-file
       and-reports-the-size-it-wrote, `-` streams, and the within-budget path still prints.
 
-- [x] **T5 · a fixture that is nobody's diary** — landed 2026-12-12. The fixture is now
-      `rollout-2026-12-12T05-20-07-01a2687a-….jsonl`: 233 records produced by the **`codex` test user**
-      (`codex exec`, `model_provider: ik_llama`) on a task with a generic prompt, shipped **whole** — no
-      hand-cutting, because a fixture I edit is a fixture I argue about. Census in
-      docs/PROTOCOL.md#the-shipped-fixture. `make check` → **58 passed, 8 xfailed**; `make equiv` →
-      phase 1 no fork, one intended delta (`stats`), phase 2 over 53 real rollouts.
-      It **rolled over zero times**, so the `compacted` evidence the old slice carried is gone: rollover
-      is asserted absent here (`stats.rollovers == 0`) and covered by synthetic trees. Losing the
-      three-turn shape also exposed two things the hand-cut fixture had been hiding — **D9** (a real
-      rollout writes `environment_context` as the first `role=user` record, so `threads` prints markup
-      where the prompt should be) and **D10** (`tail --json` ignores `--bytes`; the bound is `-n`).
-      A second fixture is worth having only if it *rolled over* — 2-3 turns and a `compacted` record.
-
-- [x] **D10 · `tail --json` honours a budget** — fixed 2026-12-12. An over-budget JSON read is an
-      error, not a formatting opinion: over `--max-output` (default 65 536) it exits 1 with one line, so
-      the oversized read goes to a file and gets analysed there. `--bytes` keeps its old meaning (the
-      per-item cap on the human branch) — reusing it made the default call fail every time. Tests:
-      `test_tail_json_refuses_when_it_is_longer_than_the_budget` (exit 1, one line, names the budget) and
-      `test_tail_json_prints_when_it_fits_the_budget`. `make equiv` lists the v0 divergence by name.
-
 ## Open
 
-- [ ] **T3 · the seven open defects** — the only feature-ish ticket whose tests already exist: they are
-      the seven `xfail(strict=True)` cases in `tests/test_defects.py` (D1, D2, D3, D4, D5, D8, D9), one
-      per row of docs/PROTOCOL.md#known-defects. Each fix flips one xfail to a pass and must delete its
-      marker; a fix that lands without deleting one is wrong. **D5 landed 2026-12-12** (`free --json`
-      exited 0 while busy — the one that bites a scheduler). Next is
-      **D1 landed 2026-12-12** (`--inclusive` could not turn itself off, and the default was on — so
-      `--before X` returned X too, one turn more than a revert script should trust), together with the
-      ruling that a `--before` boundary matching nothing is **refused** (exit 1) rather than "the whole
-      thread". **D3 landed 2026-12-12** (`--days` is a window over the session date now; `--days 0` is no
-      window). Remaining: D8 (a cut grep snippet carries no `…`), D2 (a `turn_context` without
-      `turn_id` prints a traceback), D4 (a grep hit reports a filename as `thread`), D9 (`first_prompt` is a
-      harness block). **New open question from D1, needs a ruling not a patch:** `--before` with a boundary
-      that matches nothing returns every turn, so a typo'd turn id silently means "the whole thread" —
-      recommendation is to refuse; see docs/PROTOCOL.md.
-       D9 is new (2026-12-12, found by T5): `first_prompt` is a
-      harness block, and the fix is to attribute by `turn_context` the way `turn_index` already does.
-      Each is output-visible, so each is its own commit with a regenerated golden, never inside a port.
-- [x] **T5 · a fixture that is nobody's diary** — landed 2026-12-12. The fixture is now
-      `rollout-2026-12-12T05-20-07-01a2687a-….jsonl`: 233 records produced by the **`codex` test user**
-      (`codex exec`, `model_provider: ik_llama`) on a task with a generic prompt, shipped **whole** — no
-      hand-cutting, because a fixture I edit is a fixture I argue about. Census in
-      docs/PROTOCOL.md#the-shipped-fixture. `make check` → **58 passed, 8 xfailed**; `make equiv` →
-      phase 1 no fork, one intended delta (`stats`), phase 2 over 53 real rollouts.
-      It **rolled over zero times**, so the `compacted` evidence the old slice carried is gone: rollover
-      is asserted absent here (`stats.rollovers == 0`) and covered by synthetic trees. Losing the
-      three-turn shape also exposed two things the hand-cut fixture had been hiding — **D9** (a real
-      rollout writes `environment_context` as the first `role=user` record, so `threads` prints markup
-      where the prompt should be) and **D10** (`tail --json` ignores `--bytes`; the bound is `-n`).
-      A second fixture is worth having only if it *rolled over* — 2-3 turns and a `compacted` record.
-
-## Open
-
-- [ ] **T3 · the seven open defects** — the only feature-ish ticket whose tests already exist: they are
-      the seven `xfail(strict=True)` cases in `tests/test_defects.py` (D1, D2, D3, D4, D5, D8, D9), one
-      per row of docs/PROTOCOL.md#known-defects. Each fix flips one xfail to a pass and must delete its
-      marker; a fix that lands without deleting one is wrong. **D5 landed 2026-12-12** (`free --json`
-      exited 0 while busy — the one that bites a scheduler). Next is
-      **D1** (`--inclusive` cannot be turned off), the one that will bite a revert script. D9 is new (2026-12-12, found by T5): `first_prompt` is a
-      harness block, and the fix is to attribute by `turn_context` the way `turn_index` already does.
-      Each is output-visible, so each is its own commit with a regenerated golden, never inside a port.
-- [ ] **D10 · `tail --json` ignores `--bytes`** — characterised in
-      `tests/test_rollout.py::test_tail_json_ignores_its_byte_budget`, no xfail on purpose: the fix is a
-      decision (cap in the JSON path too, or declare `-n` the only bound and delete the flag from the
-      JSON contract). Nobody should make it inside a T3 commit.
+- [ ] **T3 · the open defects** — the only feature-ish ticket whose tests already exist: they are
+      the `xfail(strict=True)` cases in `tests/test_defects.py`, one per row of
+      docs/PROTOCOL.md#known-defects. Each fix flips one xfail to a pass and must delete its marker;
+      a fix that lands without deleting one is wrong. **Landed 2026-12-12: D5** (`free --json` exited 0
+      while busy — the one a scheduler would get backwards), **D1** (`--inclusive` could not turn
+      itself off and the default was on) together with the ruling that a `--before` boundary matching
+      nothing is **refused** (exit 1) rather than "the whole thread", **D3** (`--days` is a window over
+      the session date; `--days 0` is no window), **D8** (a cut `grep` snippet carried no `…`: the text
+      was sliced before `cap()` saw it, so "short" and "there is more" printed alike).
+      **Remaining: D2** (a `turn_context` without `turn_id` makes `turns --before` print a traceback),
+      **D4** (a grep hit reports a truncated filename as `thread`), **D9** (`first_prompt` is a harness
+      block; attribute it by `turn_context` the way `turn_index` already does). Each is output-visible,
+      so each is its own commit with a regenerated golden, never inside a port.
 
 ## Blocked — no test yet, so no work
 

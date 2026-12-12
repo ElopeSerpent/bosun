@@ -1,4 +1,4 @@
-"""The seven known defects (docs/PROTOCOL.md#known-defects).
+"""The known defects (docs/PROTOCOL.md#known-defects).
 
 Two kinds, deliberately:
 
@@ -7,6 +7,9 @@ Two kinds, deliberately:
 * `xfail(strict=True)` asserts what the code **should** do. It does not pass, is not counted as
   passing, and turns the suite red the moment someone fixes it without updating the ticket — which is
   the point: a fix has to be a decision, not a side effect (RELEASE-BAR #2: no feature before its test).
+
+A fix keeps the `xfail` case, deletes its marker, and **deletes the `characterisation` case** that
+asserted the broken behaviour: a test of a removed bug only ever negotiates for it.
 """
 import asyncio
 import builtins
@@ -298,26 +301,50 @@ def test_live_face_without_a_token_dies_in_one_line():
     assert q.stderr.startswith("companion: ") and "Traceback" not in q.stderr
 
 
-# ---- D8: a cut grep snippet is indistinguishable from a whole one ----------------------------------
+# ---- D8: a cut grep snippet carries a `…` (fixed 2026-12-12) ---------------------------------------
+# The characterisation test that pinned the old behaviour ("the cut is invisible") went with the fix:
+# its premise is false, and a test of a removed bug only ever negotiates for it.
+D8_TEXT = "needle " + ("abcdefghij " * 45)          # 502 chars: any 40-char snippet is a cut
+
+
 @pytest.fixture()
 def long_message(tmp_path):
-    """One user message, 500 chars, so any snippet of 40 is a cut."""
     return tree(tmp_path, [rec(0, "response_item", {"type": "message", "role": "user", "content":
-                [{"type": "input_text", "text": "needle " + ("abcdefghij " * 45)}]})])
+                [{"type": "input_text", "text": D8_TEXT}]})])
 
 
-def test_d8_characterisation_the_cut_is_invisible(long_message):
-    msg = json.loads(open(sorted(long_message.glob("*/*/*/*.jsonl"))[0]).readline())
-    msg_len = len(msg["payload"]["content"][0]["text"])
+def d8_hits(root, pattern, snippet):
+    return R.grep(pattern, files=R.grep_files(root=root, days=0), snippet=snippet)[1]
+
+
+def test_d8_a_cut_snippet_is_marked(long_message):
+    """v0 sliced the text to `snippet` **before** `cap()` saw it, so the marker could not fire and a
+    502-char message read exactly like a 40-char one. `cap()` gets the tail now."""
     _, hits = R.grep("needle", files=R.grep_files(root=long_message, days=0), snippet=40)
     assert len(hits) == 1
-    assert len(hits[0]["snippet"]) <= 40 < msg_len            # 400-odd chars were dropped
-    assert not hits[0]["snippet"].endswith("…")               # and nothing says so
+    assert len(hits[0]["snippet"]) <= 40
+    assert hits[0]["snippet"].endswith("…")
 
 
-@pytest.mark.xfail(strict=True, reason="D8: grep slices before capping, so `…` never appears")
-def test_d8_a_cut_snippet_should_be_marked(long_message):
-    _, hits = R.grep("needle", files=R.grep_files(root=long_message, days=0), snippet=40)
+def test_d8_a_snippet_that_fits_is_not_marked(long_message):
+    """The other half of the contract: `…` means *cut*, not *long*. Same message, a budget big
+    enough to hold all of it."""
+    hits = d8_hits(long_message, "needle", 600)
+    assert len(hits) == 1
+    assert not hits[0]["snippet"].endswith("…")
+    assert hits[0]["snippet"] == D8_TEXT.strip()
+
+
+def test_d8_a_late_hit_is_still_in_the_snippet(tmp_path):
+    """Capping the tail must not move the window. The snippet still starts 40 chars before the match,
+    still contains the match, and is still held to `snippet` bytes."""
+    root = tree(tmp_path, [rec(0, "response_item", {"type": "message", "role": "user", "content":
+                 [{"type": "input_text", "text": "x" * 500 + "needle " + ("y" * 40)}]})])
+    hits = d8_hits(root, "needle", 80)
+    assert len(hits) == 1
+    assert hits[0]["snippet"].startswith("x" * 40)
+    assert "needle" in hits[0]["snippet"]
+    assert len(hits[0]["snippet"]) <= 80
     assert hits[0]["snippet"].endswith("…")
 
 

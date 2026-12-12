@@ -32,10 +32,13 @@ genp() {                                 # genp NAME <args...>  — source: the 
 
 gen threads --json threads
 gen turns   --json turns "$THREAD"
-gen grep    --json grep --days 0 --role developer instructions
 # D7 (stats --json was indented, everything else compact) was fixed 2026-12-12,
 # so its golden is the package's output — the one place a golden is not v0.
 genp stats  --json stats "$THREAD"
 # tail is the package's second golden (after `stats`): `--json-file` does not exist in v0, and the
 # whole point of D10 is that a 7 151-byte document is not a stdout read. See docs/PROTOCOL.md#known-defects.
 genp tail   --json tail "$THREAD" -n 2 --json-file -
+# grep is the package's third golden: D8 (fixed 2026-12-12) makes a cut snippet end in `…`, and the
+# pinned v0 slices before it caps, so it can only ever print the unmarked form. The line it changes is
+# the one real hit in the fixture (`developer` text at ordinal 2: 2 494 chars under a 160 budget).
+genp grep   --json grep --days 0 --role developer instructions
