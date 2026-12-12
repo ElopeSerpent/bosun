@@ -36,4 +36,6 @@ gen grep    --json grep --role developer instructions
 # D7 (stats --json was indented, everything else compact) was fixed 2026-12-12,
 # so its golden is the package's output — the one place a golden is not v0.
 genp stats  --json stats "$THREAD"
-gen tail    --json tail "$THREAD" -n 2
+# tail is the package's second golden (after `stats`): `--json-file` does not exist in v0, and the
+# whole point of D10 is that a 7 151-byte document is not a stdout read. See docs/PROTOCOL.md#known-defects.
+genp tail   --json tail "$THREAD" -n 2 --json-file -

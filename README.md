@@ -23,7 +23,7 @@ companion revert <id> --before-turn T   # thread/revert: history becomes the pre
     companion/rollout    the file face: a path in, data out, prints nothing
     companion/client     the live face: JSON-RPC over ws, prints nothing
     companion/cli        flags, rendering, exit codes — the only module that prints or exits
-    tests/               fixture rollout, goldens (generated from the pinned v0), 67 tests
+    tests/               fixture rollout, goldens (generated from the pinned v0), 69 tests
     docs/PROTOCOL.md     the two surfaces, cited: rollout JSONL and app-server RPC
     docs/RELEASE-BAR.md  what "done" means here, and who may say it
 

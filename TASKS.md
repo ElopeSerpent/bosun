@@ -41,6 +41,25 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       where the prompt should be) and **D10** (`tail --json` ignores `--bytes`; the bound is `-n`).
       A second fixture is worth having only if it *rolled over* — 2-3 turns and a `compacted` record.
 
+- [x] **D10 · `tail --json` honours a budget** — fixed 2026-12-12. What fits in `--bytes` goes to
+      stdout; a bigger document goes to `--json-file PATH` (or `-` when the filesystem is read-only) and
+      reports one line. Over budget with no file is exit 1 with one line naming the flag. `--max-output`
+      existed for an hour and was `--bytes` twice. Tests: refuses-and-names-the-way-out, writes-the-file
+      and-reports-the-size-it-wrote, `-` streams, and the within-budget path still prints.
+
+- [x] **T5 · a fixture that is nobody's diary** — landed 2026-12-12. The fixture is now
+      `rollout-2026-12-12T05-20-07-01a2687a-….jsonl`: 233 records produced by the **`codex` test user**
+      (`codex exec`, `model_provider: ik_llama`) on a task with a generic prompt, shipped **whole** — no
+      hand-cutting, because a fixture I edit is a fixture I argue about. Census in
+      docs/PROTOCOL.md#the-shipped-fixture. `make check` → **58 passed, 8 xfailed**; `make equiv` →
+      phase 1 no fork, one intended delta (`stats`), phase 2 over 53 real rollouts.
+      It **rolled over zero times**, so the `compacted` evidence the old slice carried is gone: rollover
+      is asserted absent here (`stats.rollovers == 0`) and covered by synthetic trees. Losing the
+      three-turn shape also exposed two things the hand-cut fixture had been hiding — **D9** (a real
+      rollout writes `environment_context` as the first `role=user` record, so `threads` prints markup
+      where the prompt should be) and **D10** (`tail --json` ignores `--bytes`; the bound is `-n`).
+      A second fixture is worth having only if it *rolled over* — 2-3 turns and a `compacted` record.
+
 - [x] **D10 · `tail --json` honours a budget** — fixed 2026-12-12. An over-budget JSON read is an
       error, not a formatting opinion: over `--max-output` (default 65 536) it exits 1 with one line, so
       the oversized read goes to a file and gets analysed there. `--bytes` keeps its old meaning (the

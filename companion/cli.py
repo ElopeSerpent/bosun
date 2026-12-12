@@ -87,18 +87,22 @@ def cmd_tail(a):
         P.die("no turns", P.EXIT_NOMATCH)
     if a.json:
         out = _json(rows[-a.n:])
-        # D10 (2026-12-12): `--json` used to ignore its budget entirely and print 7 151 bytes under a
-        # "900-byte" flag, which is worse than being big -- the caller believed the cap and read a whole
-        # document it thought was small. Over budget is an error, not a formatting opinion: take the
-        # failure, then write it to a file.
-        #
-        # `--max-output` is a separate flag on purpose. `--bytes` is a per-item terminal cap (900 chars
-        # of one prompt, so a `tail` fits on a screen); the size of a JSON document is a different
-        # quantity and reusing the flag made the default path fail every time, which teaches callers
-        # to stop passing it -- and a guard nobody passes is a guard that is dead.
-        if len(out) > a.max_output:
-            P.die("tail --json is %d bytes, over --max-output %d: lower -n or write it to a file"
-                  % (len(out), a.max_output), P.EXIT_ERROR)
+        # D10 (2026-12-12): `--json` used to ignore its budget and print 7 151 bytes under a flag that
+        # said 900. That is worse than being big -- the caller believed the cap. One budget, one answer:
+        # what fits in `--bytes` goes to stdout; more than that is a document, and a document goes to a
+        # file (`--json-file PATH`, or `-` when the filesystem is read-only). A second budget flag was
+        # the same quantity twice, so it is gone.
+        if a.json_file:
+            if a.json_file == "-":
+                sys.stdout.write(out + "\n")
+                return 0
+            with open(a.json_file, "w", encoding="utf-8") as fh:
+                fh.write(out)
+            print("%s  %d bytes" % (a.json_file, len(out)))
+            return 0
+        if len(out) > a.bytes:
+            P.die("tail --json is %d bytes, over --bytes %d: write it with --json-file PATH "
+                  "(or --json-file - for stdout)" % (len(out), a.bytes), P.EXIT_ERROR)
         print(out)
         return 0
     for r in rows[-a.n:]:
@@ -196,7 +200,7 @@ def build_parser():
     p.add_argument("--snippet", type=int, default=160); p.set_defaults(fn=cmd_grep)
     p = sub.add_parser("tail"); p.add_argument("thread"); p.add_argument("-n", type=int, default=2)
     p.add_argument("--bytes", type=int, default=900)
-    p.add_argument("--max-output", type=int, default=65536)
+    p.add_argument("--json-file", metavar="PATH")
     p.set_defaults(fn=cmd_tail)
     p = sub.add_parser("stats"); p.add_argument("thread"); p.set_defaults(fn=cmd_stats)
     return ap

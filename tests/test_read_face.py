@@ -34,7 +34,7 @@ def test_stats_matches_golden():
 
 
 def test_tail_matches_golden():
-    p = cli("--json", "tail", THREAD, "-n", "2")
+    p = cli("--json", "tail", THREAD, "-n", "2", "--json-file", "-")
     assert p.returncode == 0
     assert p.stdout.strip() == golden("tail")
 
