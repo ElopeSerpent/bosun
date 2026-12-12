@@ -1,0 +1,196 @@
+"""rollout — the file face: read the rollout JSONL, return data, print nothing.
+
+Everything here is deterministic given a file, which is what makes it testable offline
+(tests/fixtures). Rendering and exit codes live in `cli.py`.
+
+Behaviour is a port of the single-file v0 (git b426408), not a redesign: the defects are
+characterised in tests and listed in docs/PROTOCOL.md#known-defects rather than silently fixed,
+because a golden test cannot pin a moving target and a moved target cannot be reviewed.
+"""
+import glob
+import json
+import os
+import re
+import time
+
+from . import protocol as P
+
+GLOB = ("*", "*", "*", "rollout-*.jsonl")
+_UUID = re.compile(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+
+
+def rollout_files(root=None):
+    """All rollouts, newest first by mtime."""
+    return sorted(glob.glob(os.path.join(root or P.sessions_root(), *GLOB)),
+                  key=os.path.getmtime, reverse=True)
+
+
+def rollout_path(tid, root=None):
+    hits = sorted(glob.glob(os.path.join(root or P.sessions_root(), *GLOB[:3],
+                                         "rollout-*%s*" % tid)))
+    if not hits:
+        P.die("no rollout for thread %s" % tid, P.EXIT_ERROR)
+    return hits[-1]
+
+
+def thread_id_of(path):
+    m = _UUID.search(path)
+    return m.group(1) if m else os.path.basename(path)
+
+
+def iter_records(path):
+    """(ordinal, record) for every parseable line. Unreadable file -> nothing, no crash:
+    another uid's rollout is not my error."""
+    try:
+        fh = open(path, errors="replace")
+    except OSError:
+        return
+    with fh:
+        for ordinal, line in enumerate(fh):
+            try:
+                yield ordinal, json.loads(line)
+            except ValueError:
+                continue
+
+
+def text_of(payload):
+    """Text of a record payload: a bare message, or an item wrapped in an event."""
+    if isinstance(payload.get("item"), dict):
+        payload = payload["item"]
+    t = payload.get("text")
+    if isinstance(t, str):
+        return t
+    out = []
+    for c in payload.get("content") or []:
+        if isinstance(c, dict) and isinstance(c.get("text"), str):
+            out.append(c["text"])
+    return "\n".join(out)
+
+
+def role_of(payload):
+    return str(payload.get("role") or payload.get("type") or "").lower()
+
+
+def turn_index(path):
+    """Turns as ordinal ranges between `turn_context` records.
+
+    Attribution is positional: everything after a `turn_context` belongs to that turn. Measured
+    on a live rollout -- see docs/PROTOCOL.md#turn-attribution for why `token_usage_record` also
+    carries `turn_id` and what that will let us do instead.
+    """
+    turns, cur = [], None
+    for ordinal, d in iter_records(path):
+        pl = d.get("payload") or {}
+        t = d.get("type")
+        if t == P.R_TURN_CONTEXT:
+            cur = {"turn_id": pl.get("turn_id"), "first_ordinal": ordinal, "last_ordinal": ordinal,
+                   "cwd": pl.get("cwd"), "model": pl.get("model"),
+                   "tool_calls": 0, "agent_msgs": 0, "user_prompt": "", "input_tokens": 0}
+            turns.append(cur)
+            continue
+        if cur is None:
+            continue
+        cur["last_ordinal"] = ordinal
+        pt = pl.get("type")
+        if pt in P.TOOL_CALL_ITEMS:
+            cur["tool_calls"] += 1
+        elif pt == "message":
+            role = pl.get("role")
+            if role == "user" and not cur["user_prompt"]:
+                cur["user_prompt"] = text_of(pl)
+            elif role in (None, "assistant"):
+                cur["agent_msgs"] += 1
+        elif t == P.R_TOKEN_USAGE:
+            u = (pl.get("usage") or {}).get("input_tokens")
+            if u:
+                cur["input_tokens"] = u
+    return turns
+
+
+def scan_thread(path, snippet=70):
+    """One row of `threads`: counts a rollover-aware reader wants without opening the file twice."""
+    turns = tools = rollovers = 0
+    last_tokens = 0
+    first = ""
+    for _, d in iter_records(path):
+        t, pl = d.get("type"), d.get("payload") or {}
+        if t == P.R_TOKEN_USAGE:
+            last_tokens = ((pl.get("usage") or {}).get("input_tokens") or 0)
+        elif t == P.R_TURN_CONTEXT:
+            turns += 1
+        elif t == P.R_COMPACTED:
+            rollovers += 1
+        elif pl.get("type") in P.TOOL_CALL_ITEMS:
+            tools += 1
+        elif not first and pl.get("type") == "message" and pl.get("role") == "user":
+            first = text_of(pl)
+    return {"thread": thread_id_of(path),
+            "mtime": time.strftime("%m-%d %H:%M", time.localtime(os.path.getmtime(path))),
+            "turns": turns, "tool_calls": tools, "rolls": rollovers,
+            "last_input_tokens": last_tokens, "first_prompt": P.cap(first, snippet)}
+
+
+def scan_threads(limit=15, snippet=70, root=None):
+    return [scan_thread(p, snippet) for p in rollout_files(root)[:limit]]
+
+
+def grep_files(pattern, thread=None, days=5, root=None):
+    """Which files a grep walks. `days` does not filter by date yet (known defect D3): it either
+    means "everything" (non-zero) or "the last 40 files" (zero) -- ported verbatim from v0."""
+    if thread:
+        return [rollout_path(thread, root)]
+    all_files = rollout_files(root)
+    return all_files[:(days and len(all_files)) or 40]
+
+
+def grep(pattern, regex=False, role=None, files=None, max_hits=25, snippet=160):
+    """Message text only (`response_item`/`payload.type == "message"`), not `item_completed`
+    AgentMessage/UserMessage -- see docs/PROTOCOL.md#two-vocabularies-one-file."""
+    pat = re.compile(pattern if regex else re.escape(pattern), re.I)
+    hits, total = [], 0
+    for p in files or []:
+        tid = os.path.basename(p).replace("rollout-", "")[:46]
+        for ordinal, d in iter_records(p):
+            pl = d.get("payload") or {}
+            if pl.get("type") != "message":
+                continue
+            r = role_of(pl)
+            if role and role != r:
+                continue
+            txt = text_of(pl)
+            m = pat.search(txt)
+            if not m:
+                continue
+            total += 1
+            if len(hits) < max_hits:
+                s = max(0, m.start() - 40)
+                hits.append({"thread": tid, "ordinal": ordinal, "turn_id": pl.get("turn_id"),
+                             "role": r, "at": d.get("timestamp", "")[11:16],
+                             "snippet": P.cap(txt[s:s + snippet], snippet)})
+    return total, hits
+
+
+def stats(tid, path=None):
+    path = path or rollout_path(tid)
+    reqs, tokens, tools, rolls, first_ts, last_ts = 0, [], {}, 0, None, None
+    for _, d in iter_records(path):
+        t, pl = d.get("type"), d.get("payload") or {}
+        if d.get("timestamp"):
+            first_ts = first_ts or d["timestamp"]
+            last_ts = d["timestamp"]
+        if t == P.R_TOKEN_USAGE:
+            u = pl.get("usage") or {}
+            if u.get("input_tokens"):
+                tokens.append(u["input_tokens"])
+            reqs += 1
+        elif t == P.R_COMPACTED:
+            rolls += 1
+        elif pl.get("type") in P.TOOL_CALL_ITEMS:
+            nm = pl.get("name") or "custom"
+            tools[nm] = tools.get(nm, 0) + 1
+    return {"thread": tid, "requests": reqs, "rollovers": rolls,
+            "first_request_tokens": tokens[0] if tokens else 0,
+            "peak_request_tokens": max(tokens) if tokens else 0,
+            "last_request_tokens": tokens[-1] if tokens else 0,
+            "tool_calls": sum(tools.values()), "by_tool": tools,
+            "span": [first_ts, last_ts]}

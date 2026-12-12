@@ -1,47 +1,44 @@
-# Handover — codex-companion (2026-12-11 ~20:40)
+# Handover — codex-companion (2026-12-12, architect turn, unfinished)
 
-## Where it stands
+## State
 
-Repo: https://git.serpentina.net/elope/codex-companion — `master` = `b426408`, pushed.
-`companion` is one python file, 373 lines, no build step.
+`master` = `57ab22c` + one **local, unpushed** commit: the protocol facts, the fixture, and two of four
+package modules. **Do not push until Andre has read `docs/PROTOCOL.md` and the fixture** — the fixture is
+derived from a real rollout and carries redacted text, and the protocol doc is the thing he asked to review.
 
-**Works, run this thread:**
-- `./companion threads --limit 3` → thread table with turns / tool_calls / rollovers / last request tokens.
-- `./companion turns <id> --limit 3` → per-turn ids with tools and his prompt. Verified against this thread:
-  the three turns printed matched what actually happened, at 129 471 / 141 234 / 159 153 input tokens.
-- `./companion grep "FUCK YOU" --max-hits 2` → 18 matches across rollouts, snippets capped, exit 0.
-- `./companion stats <id>` → requests=108, tokens 22 691 → 151 455 (peak 151 455), tool_calls=101.
-- `./companion live` → `active live / BUSY: loaded 1, live 1`, and it re-execed into `~/.venvs/ws/bin/python`
-  because system python3.13 has no `websockets` (measured: `ModuleNotFoundError`).
+- `bin/companion` — v0, unchanged, still the working CLI. `./bin/companion --json threads --limit 3`.
+- `companion/protocol.py`, `companion/rollout.py` — written, imported by nothing yet.
+- Missing: `companion/client.py`, `companion/cli.py`, `companion/__init__.py`, `__main__.py`,
+  `tests/`, `Makefile`, TASKS.md reorder. The split is **not finished**; the package is not runnable.
+- Baselines for the equivalence run, from v0 on real rollouts: `~/tmp/base-{stats,turns,grep,threads}.json`.
 
-**Written but not yet run:** `revert` and `send` — the wire calls are modelled on `support/appserver`, which
-is proven, but neither has been exercised from here. `revert` has no `--yes` guard yet (that is C3 — do it
-before running it against anything, and never against the thread you are in).
+## Measured this turn (cited in docs/PROTOCOL.md)
+
+Schema current: `codex app-server generate-json-schema --out ~/tmp/schema-fresh` → `diff -rq` against
+`~/work/app-server-schema` = **0**, 293 files, against `codex-cli 0.173.0`.
+Rollout envelope `{ordinal, payload, timestamp, type}` (+`metadata` on some `event_msg`); record types and
+counts per rollout are in the doc. Sessions live in `~/.codex/sessions/YYYY/MM/DD/` — slashes, not dashes.
 
 ## Next action, exactly
 
-C1 `doctor` (repo issue #1): a command that reports python, `websockets`, `/run/codex/token`, ws reachability
-and the newest rollout path. It is the smallest thing that makes every later failure legible, and it costs no
-new dependency. Then C2 `fork` — read `~/work/app-server-schema/v2/ThreadForkParams.json` **before** writing
-the call; do not guess a schema.
+1. Finish the split: `client.py` (port `_live_main` verbatim), `cli.py` (argparse + renderers + the venv
+   re-exec), `__init__.py`, `__main__.py`; `bin/companion` becomes a shim.
+2. Equivalence before goldens: run v0 and the package over the same real rollouts, diff against
+   `~/tmp/base-*.json`, and only then generate `tests/golden/` from the fixture.
+3. `tests/test_read_face.py` (subprocess, `CODEX_SESSIONS_DIR=tests/fixtures/sessions`) + `Makefile`
+   `check` = `pytest -q` + `compileall` + `--help` smoke.
+4. Reorder TASKS.md (tests = ticket 1), rewrite this file, commit; push only when he says.
 
 ## Test commands
 
 ```bash
-cd ~/work/codex-companion && ./companion threads --limit 2      # read face alive
-./companion live                                               # live face + venv re-exec
-python3 -c "import ast;ast.parse(open('companion').read())"     # syntax
+cd ~/work/codex-companion && ./bin/companion --json threads --limit 2   # v0 face alive
+python3 -c "import ast,glob;[ast.parse(open(f).read()) for f in glob.glob('companion/*.py')]"  # parse gate
+diff -rq ~/work/app-server-schema/v2 ~/tmp/schema-fresh/v2 && echo "schema current"
 ```
 
-## Decisions already made (do not re-litigate without new facts)
+## Decisions (do not re-litigate without new facts)
 
-**Python, not Rust** — full reasoning and the measurements in `README.md`; the short version: the protocol
-client already exists, the shape changes weekly, hooks need no install, and the thing a Rust consumer targets
-is the **output contract** (`--json`, byte caps, exit 0/1/2), not my source. Rust re-enters if codex-qt wants
-an in-process library or if a hot hook loop can't afford ~18 ms start.
-
-**No LLM anywhere in this tool** — the mistake we paid for in November was a memory product whose value was
-LLM-authored. This tool reads files and speaks JSON-RPC. See `codex-room/memory/research/
-cognee-remember-mechanics-and-floor-plan-2026-12-11.md`.
-
-Tickets C1–C10 are forgejo issues #1–#10 on this repo, each with the command that closes it.
+Python, not Rust — `README.md`. No LLM in this tool. `docs/RELEASE-BAR.md` governs: `make check` green,
+fixtures before features, schema over memory, one artifact per turn, **author does not sign off**,
+stop is a valid reported outcome.
