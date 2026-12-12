@@ -7,7 +7,7 @@ cover the branches the fixture has no record for (`custom_tool_call`, a torn lin
 import json
 
 import pytest
-from conftest import FIXTURES, THREAD, TURN_1, TURN_2, TURN_3, cli, rec, tree
+from conftest import FIXTURES, THREAD, TURN_1, cli, rec, tree
 
 from companion import rollout as R
 
@@ -18,64 +18,94 @@ def fixture_file():
 
 # ---- what the fixture is, measured ---------------------------------------------------------------
 def test_fixture_shape_is_what_the_doc_claims():
-    """If someone re-redacts or truncates the fixture, the goldens and every number below are stale.
-    This fails first, and says so."""
+    """If someone re-cut or truncated the fixture, the goldens and every number below are stale.
+    This fails first, and says so. `compacted` is deliberately ABSENT: this rollout never rolled over,
+    which is what a harness-generated run looks like; the rollover branch is covered by a synthetic
+    tree below (`test_rollover_sibling_reports_the_parent_thread`) and by `stats.rollovers == 0`."""
     lines = [json.loads(l) for l in open(fixture_file())]
-    assert len(lines) == 25
+    assert len(lines) == 233
     types = sorted({d["type"] for d in lines})
-    assert types == ["compacted", "event_msg", "response_item", "session_meta", "token_usage_record",
+    assert types == ["event_msg", "response_item", "session_meta", "token_usage_record",
                      "turn_context", "world_state"]
 
 
-def test_turn_index_reads_the_three_turns_in_order():
+def test_turn_index_reads_one_turn_and_its_ordinal_range():
+    """One `turn_context` at ordinal 6; everything after it is attributed to it, through 232."""
     turns = R.turn_index(fixture_file())
-    assert [t["turn_id"] for t in turns] == [TURN_1, TURN_2, TURN_3]
-    assert [(t["first_ordinal"], t["last_ordinal"]) for t in turns] == [(4, 15), (16, 19), (20, 24)]
+    assert [t["turn_id"] for t in turns] == [TURN_1]
+    assert [(t["first_ordinal"], t["last_ordinal"]) for t in turns] == [(6, 232)]
 
 
 def test_turn_attribution_and_counts():
-    """Turn 1 holds both function_calls (ordinals 10, 11) and the 15 923-token usage record (12).
-    Turns 2 and 3 hold one user message and one usage record each and no tool call."""
+    """30 `function_call` in the turn; `input_tokens` is the LAST `token_usage_record` of the turn
+    (53 277), not the sum of its 30 requests (871 560) and not the peak, which coincide here only
+    because the series rises monotonically; 6 assistant messages, and the prompt is the `role=user`
+    record at ordinal 8 -- the one AFTER `turn_context`."""
     turns = R.turn_index(fixture_file())
-    assert [t["tool_calls"] for t in turns] == [2, 0, 0]
-    assert [t["input_tokens"] for t in turns] == [15923, 59896, 72502]
-    assert [t["agent_msgs"] for t in turns] == [0, 0, 0]        # the fixture has no assistant message
-    assert turns[0]["cwd"] == "/home/elope/codex-room"
-    assert turns[0]["model"] == "qwen3.8-flash-next"
-    assert turns[0]["user_prompt"].startswith("Ok new thread")
+    assert [t["tool_calls"] for t in turns] == [30]
+    assert [t["input_tokens"] for t in turns] == [53277]
+    assert [t["agent_msgs"] for t in turns] == [6]
+    assert turns[0]["cwd"].endswith("/workspace/exercise/repo")   # the run's own checkout, not this room
+    assert turns[0]["model"] == "gpt-6.1-sol"
+    assert turns[0]["user_prompt"].startswith("Implement the incremental JSONL codec")
 
 
-def test_scan_thread_counts_a_rollover_and_the_last_request():
+def test_scan_thread_counts_no_rollover_and_the_first_user_record():
     row = R.scan_thread(fixture_file())
     assert row["thread"] == THREAD
-    assert row["turns"] == 3 and row["tool_calls"] == 2 and row["rolls"] == 1
-    assert row["last_input_tokens"] == 72502            # the last token_usage_record, not the peak
-    assert row["first_prompt"].startswith("Ok new thread")
+    assert row["turns"] == 1 and row["tool_calls"] == 30 and row["rolls"] == 0
+    assert row["last_input_tokens"] == 53277            # the last token_usage_record, not the peak
+    # D9: `scan_thread` takes the first role=user record in the FILE, and in a real exec rollout that
+    # is the harness's `environment_context` block (ordinal 4), not the human prompt (ordinal 8).
+    assert row["first_prompt"].startswith("<environment_context>")
 
 
 def test_stats_counts_requests_tools_and_the_request_series():
     st = R.stats(THREAD, fixture_file())
-    assert st["requests"] == 3                        # three token_usage_record
-    assert st["rollovers"] == 1
-    assert st["first_request_tokens"] == 15923
-    assert st["peak_request_tokens"] == 72502
-    assert st["last_request_tokens"] == 72502
-    assert st["tool_calls"] == 2 and st["by_tool"] == {"exec_command": 2}
-    assert st["span"] == ["2026-12-07T14:37:18.666Z", "2026-12-07T17:30:21.586Z"]
+    assert st["requests"] == 30                       # one token_usage_record per request
+    assert st["rollovers"] == 0                       # no `compacted` record in this rollout
+    assert st["first_request_tokens"] == 11284
+    assert st["peak_request_tokens"] == 53277
+    assert st["last_request_tokens"] == 53277
+    assert st["tool_calls"] == 30 and st["by_tool"] == {"exec_command": 30}
+    assert st["span"] == ["2026-12-12T04:20:07.497Z", "2026-12-12T04:31:19.991Z"]
 
 
 def test_grep_hits_message_records_only_and_reports_the_ordinal():
+    """`payload.type == "message"` only: the fixture holds 67 `item_completed` events with
+    the same text, and a grep that walked them would report dozens of hits for one message."""
     files = R.grep_files(root=FIXTURES)
-    total, hits = R.grep("sudo", files=files)
-    assert total == 1 and hits[0]["ordinal"] == 17 and hits[0]["role"] == "user"
+    total, hits = R.grep("Decoder", files=files)
+    assert total == 1 and hits[0]["ordinal"] == 8 and hits[0]["role"] == "user"
     total, hits = R.grep("instructions", role="developer", files=files)
-    assert total == 1 and hits[0]["ordinal"] == 1
+    assert total == 1 and hits[0]["ordinal"] == 2
     assert R.grep("instructions", role="user", files=files)[0] == 0     # role filter bites
 
 
 def test_snippets_are_capped_and_never_wrap():
     _, hits = R.grep(".", files=R.grep_files(root=FIXTURES), max_hits=99, snippet=40)
     assert hits and all(len(h["snippet"]) <= 40 for h in hits)
+
+
+# ---- `tail`: the bound and the byte budget the JSON path ignores ------------------------------------
+def test_tail_bounds_by_number_of_turns(tmp_path):
+    """The fixture is one turn, so `tail -n 2` is byte-identical to `turns` there (the goldens are the
+    same 7 151 bytes) and proves nothing about `-n`. Pinned where the shape exists."""
+    root = tree(tmp_path, [rec(0, "turn_context", {"turn_id": "t1"}),
+                           rec(1, "turn_context", {"turn_id": "t2"}),
+                           rec(2, "turn_context", {"turn_id": "t3"})])
+    out = json.loads(cli("--json", "tail", "00000000-0000-0000-0000-000000000001", "-n", "2",
+                         sessions=root).stdout)
+    assert [t["turn_id"] for t in out] == ["t2", "t3"]
+
+
+def test_tail_json_ignores_its_byte_budget():
+    """D10 characterisation: `--bytes` is applied in the human branch only. `--json` dumps the whole
+    `user_prompt`, which on a real thread is the floor (24 700 chars on a codex-tui thread), so `tail
+    -n 20 --json` is not a bounded read. The bound today is `-n`."""
+    p = cli("--json", "tail", THREAD, "-n", "1", "--bytes", "40")
+    row = json.loads(p.stdout)[0]
+    assert len(row["user_prompt"]) > 40
 
 
 # ---- branches the fixture has no record for ------------------------------------------------------

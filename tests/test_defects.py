@@ -16,33 +16,47 @@ import os
 import subprocess
 
 import pytest
-from conftest import FIXTURES, GOLDEN, ROOT, THREAD, TURN_1, TURN_2, cli, rec, tree
+from conftest import FIXTURES, GOLDEN, ROOT, THREAD, cli, rec, tree
 
 from companion import cli as CLI
 from companion import rollout as R
 
 
 # ---- D1: `--inclusive` cannot be turned off (`type=bool` makes "false" truthy) ----------------------
-def test_d1_characterisation_before_is_inclusive_however_you_write_it():
-    assert len(json.loads(cli("--json", "turns", THREAD, "--before", TURN_2).stdout)) == 2
-    assert len(json.loads(cli("--json", "turns", THREAD, "--before", TURN_2,
-                              "--inclusive", "false").stdout)) == 2
+# D1 is about `--before` over SEVERAL turns. The shipped fixture (T5) is a single exec turn, so these
+# run on a synthetic three-turn tree: the defect is tested on its own shape instead of on somebody's
+# thread, and the numbers no longer move when a real rollout replaces a fixture.
+TID = "00000000-0000-0000-0000-000000000001"
+
+
+@pytest.fixture()
+def threeturns(tmp_path):
+    return tree(tmp_path, [rec(0, "turn_context", {"turn_id": "t1"}),
+                           rec(1, "turn_context", {"turn_id": "t2"}),
+                           rec(2, "turn_context", {"turn_id": "t3"})])
+
+
+def test_d1_characterisation_before_is_inclusive_however_you_write_it(threeturns):
+    assert len(json.loads(cli("--json", "turns", TID, "--before", "t2", sessions=threeturns).stdout)) == 2
+    assert len(json.loads(cli("--json", "turns", TID, "--before", "t2",
+                              "--inclusive", "false", sessions=threeturns).stdout)) == 2
 
 
 @pytest.mark.xfail(strict=True, reason="D1: `--before X` keeps X whatever --inclusive says")
-def test_d1_before_is_exclusive_unless_inclusive():
-    assert len(json.loads(cli("--json", "turns", THREAD, "--before", TURN_2).stdout)) == 1
+def test_d1_before_is_exclusive_unless_inclusive(threeturns):
+    assert len(json.loads(cli("--json", "turns", TID, "--before", "t2", sessions=threeturns).stdout)) == 1
 
 
 @pytest.mark.xfail(strict=True, reason="D1: `--inclusive false` parses as True")
-def test_d1_inclusive_false_excludes():
-    assert len(json.loads(cli("--json", "turns", THREAD, "--before", TURN_2,
-                              "--inclusive", "false").stdout)) == 1
+def test_d1_inclusive_false_excludes(threeturns):
+    assert len(json.loads(cli("--json", "turns", TID, "--before", "t2",
+                              "--inclusive", "false", sessions=threeturns).stdout)) == 1
 
 
-def test_before_that_matches_nothing_keeps_everything():
+def test_before_that_matches_nothing_keeps_everything(threeturns):
     """Characterisation of the other edge: no match => the loop never breaks => all rows."""
-    assert len(json.loads(cli("--json", "turns", THREAD, "--before", "ffffffff").stdout)) == 3
+    assert len(json.loads(cli("--json", "turns", TID, "--before", "ffffffff",
+                              sessions=threeturns).stdout)) == 3
 
 
 # ---- D2: a turn_context without turn_id crashes `--before`, and the crash is not one line ----------
@@ -101,7 +115,7 @@ def test_d3_one_day_should_not_see_every_file(tmp_path):
 # ---- D4: a grep hit's `thread` is a filename, not a thread id --------------------------------------
 def test_d4_characterisation_the_hit_carries_a_truncated_filename():
     _, hits = R.grep("instructions", role="developer", files=R.grep_files(root=FIXTURES))
-    assert hits[0]["thread"] == "2026-12-07T15-36-42-01a250ef-7ebb-7990-a7b6-18"
+    assert hits[0]["thread"] == "2026-12-12T05-20-07-01a2687a-caac-79d1-bdf6-4f"
 
 
 @pytest.mark.xfail(strict=True, reason="D4: `thread` should be the 36-char id, per docs/PROTOCOL.md")
@@ -246,3 +260,19 @@ def test_d8_characterisation_the_cut_is_invisible(long_message):
 def test_d8_a_cut_snippet_should_be_marked(long_message):
     _, hits = R.grep("needle", files=R.grep_files(root=long_message), snippet=40)
     assert hits[0]["snippet"].endswith("…")
+
+
+# ---- D9: `threads` shows a harness block where the prompt should be ---------------------------------
+def test_d9_characterisation_first_prompt_is_the_environment_context():
+    """`scan_thread` keeps the first `role=user` record in the file. In a real rollout the harness
+    writes its own blocks as `role=user` BEFORE the prompt (here: `environment_context` at ordinal 4;
+    the human prompt is at 8), so the `threads` table shows markup instead of what was asked.
+    `turns` is unaffected: `turn_index` only starts attributing at `turn_context`."""
+    row = R.scan_thread(sorted(FIXTURES.glob("2026/*/*/*.jsonl"))[0])
+    assert row["first_prompt"].startswith("<environment_context>")
+
+
+@pytest.mark.xfail(strict=True, reason="D9: `first_prompt` should be the human prompt, not a harness block")
+def test_d9_first_prompt_should_be_the_human_prompt():
+    row = R.scan_thread(sorted(FIXTURES.glob("2026/*/*/*.jsonl"))[0])
+    assert row["first_prompt"].startswith("Implement the incremental JSONL codec")

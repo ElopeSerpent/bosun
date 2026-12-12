@@ -15,7 +15,7 @@ set -u
 cd "$(dirname -- "$0")/.." || exit 1
 OLD=${1:-tests/v0/companion}
 NEW=${2:-bin/companion}
-THREAD=${EQ_THREAD:-01a250ef-7ebb-7990-a7b6-18f93cd84cc0}
+THREAD=${EQ_THREAD:-01a2687a-caac-79d1-bdf6-4f742adc6271}
 EQHOME=$(mktemp -d)
 trap 'rm -rf "$EQHOME"' EXIT
 mkdir -p "$EQHOME/.codex"

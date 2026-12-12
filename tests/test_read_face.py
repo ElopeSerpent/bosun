@@ -73,6 +73,6 @@ def test_one_json_shape_for_every_command():
     """D7 was: `stats --json` printed indented and nothing else did. Fixed 2026-12-12 — one reader,
     one shape. If someone re-indents a command, this is the test that says so."""
     for args in (["--json", "stats", THREAD], ["--json", "threads"],
-                 ["--json", "turns", THREAD], ["--json", "grep", "sudo"]):
+                 ["--json", "turns", THREAD], ["--json", "grep", "Decoder"]):
         out = cli(*args).stdout.strip()
         assert "\n" not in out, "%s prints multi-line JSON" % " ".join(args)

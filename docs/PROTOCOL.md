@@ -53,7 +53,9 @@ Measured over 12 newest rollouts (7 326 lines) and over the 3 467-line rollout
 | `retained_context` | `ordinal,payload,timestamp,type` | `payload.type = verified_answer` |
 
 `metadata` is on `response_item`, **not** on `event_msg` — measured 3092/3092 and 1464/1464, not "some
-`event_msg`" (the claim in `protocol.py`'s docstring before this measurement).
+`event_msg`" (the claim in `protocol.py`'s docstring before this measurement). Re-measured on the
+shipped fixture, where anyone can check it: **100/100** `response_item` carry `metadata`, **133/133** of
+the other records do not (`python3 -c` over `tests/fixtures`, 233 records).
 
 `ordinal` is per-file and dense from 0, so it is a valid positional index *within one file*.
 
@@ -83,22 +85,48 @@ tool call **once**; counting `item_completed` too would double every turn. `grep
 `payload.type == "message"` — the `response_item` form — and never `item_completed`, which is why grepping
 the log finds my messages but not the harness's echo of them.
 
+### The shipped fixture
+
+`tests/fixtures/sessions/2026-12-12/rollout-2026-12-12T05-20-07-01a2687a-….jsonl` — 233 records,
+655 422 bytes, 116 KB gzipped. Produced by the **`codex` test user** (`codex exec`, cwd
+`/home/codex/workspace/exercise/repo`, `model_provider: ik_llama`) against a harness-owned serving, on a
+task with a generic prompt: no text in it is anybody's diary, so it can be copied, quoted and diffed.
+Census, read off the file (`support/…` recipe in `tests/test_rollout.py`):
+
+| `payload.type` | n | note |
+| --- | --- | --- |
+| `event_msg`/`item_completed` | 67 | the same texts as the `response_item`s, which is why grep must not walk it |
+| `response_item`/`reasoning` | 30 | one per request |
+| `response_item`/`function_call` | 30 | all `exec_command` |
+| `response_item`/`function_call_output` | 30 | |
+| `response_item`/`message` | 10 | 6 assistant · 2 developer · 2 **user** (harness block at 4, prompt at 8 → D9) |
+| `token_usage_record` | 30 | one per model request |
+| `session_meta`, `world_state`, `turn_context`, `event_msg`/`task_started`, `/task_complete`, `/token_count` | 1/1/1/1/1/30 | |
+
+**It holds no `compacted` record** — the run never rolled over — so `stats.rollovers == 0` is asserted
+here and the rollover branch is covered by the synthetic trees in `tests/test_rollout.py`. A fixture is
+evidence, not a sculpture: it is shipped whole, and the tests were adapted to it rather than the other
+way round.
+
 ### Token usage
 
 `token_usage_record.payload` = `thread_id`, `turn_id`, `session_id`, `root_turn_id`, `response_id`,
 `usage`, `turn_token_usage`, `thread_token_usage`; `usage` = `input_tokens`, `cached_input_tokens`,
 `cache_write_input_tokens`, `output_tokens`, `reasoning_output_tokens`, `total_tokens`.
 
-The three usage fields are three different questions (same file, ordinals 15 / 24 / 31):
+The three usage fields are three different questions. Measured on the shipped fixture (the file is in
+the repo, so this table is checkable by anyone who clones it):
 
 | ordinal | `usage.input_tokens` | `turn_token_usage.input` | `thread_token_usage.input` |
 | --- | --- | --- | --- |
-| 15 | 15 923 | 15 923 | 15 923 |
-| 24 | 17 260 | 33 183 | 33 183 |
-| 31 | 18 637 | 51 820 | 51 820 |
+| 16 | 11 284 | 11 284 | 11 284 |
+| 25 | 12 008 | 23 292 | 23 292 |
+| 230 | 53 277 | 871 560 | 871 560 |
 
 `usage` is **this request**; `turn_token_usage` is that turn so far; `thread_token_usage` is the thread
-so far (here equal, because all three requests fell in turn 1: 15 923 + 17 260 + 18 637 = 51 820).
+so far. The two cumulative ones coincide here only because the fixture is one turn, and the last row is
+the check: `sum(usage.input_tokens)` over its 30 records is 871 560, exactly the cumulative value — the
+cumulative fields are a sum of `usage`, not a resampling of the context.
 `stats` reports the request series (`first/peak/last_request_tokens`) — the peak request is the context
 size, which is the number the floor argument needs; it is *not* spend, and `thread_token_usage` is the
 number that is. Do not read one as the other.
@@ -122,6 +150,8 @@ change the file face's numbers; D5/D6 are live-face and one of them bites a sche
 | D4 | `grep` hits report `thread` as the filename minus `rollout-`, truncated at 46 chars — not a thread id | v0 output, golden-pinned |
 | D5 | `free --json` reads the positional filter **before** `--json` is stripped, so `live=0` whatever the server says and `free --json` exits 0 while busy | the heartbeat gate uses `support/appserver free`, not this path yet |
 | D6 | v0 re-exec'd into `~/.venvs/ws/bin/python` whenever `websockets` was missing; a venv that exists but is broken re-exec'd forever. Now guarded by `COMPANION_REEXEC`. **The premise is stale**: `python3 -c 'import websockets'` → 15.0.1 from Debian `python3-websockets` (measured 2026-12-12), so on this box the re-exec never fires and the branch is dead weight — the venv (`17.4`) is only reachable by naming it (`COMPANION_PYTHON`) | a hang, not a wrong answer, so nothing caught it |
+| D10 | `tail --json` ignores `--bytes`: the cap is applied in the human branch, so the JSON carries `user_prompt` whole | `-n` defaults to 2, so nobody has read 20 uncapped prompts yet |
+| D9 | `threads` prints a **harness block** as `first_prompt`: `scan_thread` keeps the first `role=user` record in the file, and a real rollout writes `environment_context` there (fixture ordinal 4) *before* the human prompt (ordinal 8) | the hand-cut fixture had no such record, so nothing distinguished the two until T5 replaced it |
 | D8 | a cut `grep` snippet carries no `…`: the hit is sliced to `snippet` **before** `cap()`, so a 400-char message and a 40-char one print alike | the marker only ever fired on the `threads`/`turns` paths, which pass uncapped text |
 
 Fixed, each with a test that says so: `thread_id_of()` raised `TypeError` on an `os.PathLike` (it now

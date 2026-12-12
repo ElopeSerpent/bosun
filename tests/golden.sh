@@ -11,7 +11,7 @@
 # store mtimes — so it is normalized to "<MTIME>" here and in the test.
 set -eu
 cd "$(dirname -- "$0")/.."
-THREAD=${EQ_THREAD:-01a250ef-7ebb-7990-a7b6-18f93cd84cc0}
+THREAD=${EQ_THREAD:-01a2687a-caac-79d1-bdf6-4f742adc6271}
 H=$(mktemp -d); trap 'rm -rf "$H"' EXIT
 mkdir -p "$H/.codex" "$H/out"
 ln -s "$PWD/tests/fixtures/sessions" "$H/.codex/sessions"
