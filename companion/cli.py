@@ -56,7 +56,10 @@ def cmd_turns(a):
         # answer to a typo'd turn id. No boundary => no silent list, one line and exit 1.
         out, found = [], False
         for r in rows:
-            if r["turn_id"].startswith(a.before):
+            # D2 (fixed 2026-12-12): a `turn_context` may carry no `turn_id`. A turn with no id
+            # matches nothing — it is not the boundary and it is not "before" it — so it stays in
+            # the list. v0 read `.startswith` off `None` and answered with a traceback.
+            if (r["turn_id"] or "").startswith(a.before):
                 rows, found = (out if a.inclusive is False else out + [r]), True
                 break
             out.append(r)

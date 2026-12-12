@@ -87,29 +87,34 @@ def test_before_that_matches_the_last_turn(threeturns):
                               sessions=threeturns).stdout)) == 3
 
 
-# ---- D2: a turn_context without turn_id crashes `--before`, and the crash is not one line ----------
+# ---- D2: an idless `turn_context` crashed `--before` (fixed 2026-12-12) ----------------------------
 @pytest.fixture()
 def idless(tmp_path):
     return tree(tmp_path, [rec(0, "turn_context", {}),
                            rec(1, "turn_context", {"turn_id": "t1"})])
 
 
-def test_d2_characterisation_traceback_on_idless_turn(idless):
-    p = cli("turns", "00000000-0000-0000-0000-000000000001", "--before", "t1", sessions=idless)
+def test_d2_an_idless_turn_is_not_a_boundary(idless):
+    """A turn with no id matches nothing: it is neither the boundary nor "before" it. v0 read
+    `.startswith` off `None` and printed a traceback where the contract is a list of turns."""
+    rows = json.loads(cli("--json", "turns", TID, "--before", "t1", sessions=idless).stdout)
+    assert [r["turn_id"] for r in rows] == [None]
+    assert len(json.loads(cli("--json", "turns", TID, "--before", "t1", "--inclusive",
+                              sessions=idless).stdout)) == 2
+
+
+def test_d2_no_id_and_no_match_refuses_instead_of_crashing(idless):
+    """A boundary that is nowhere in the file is the ruling (exit 1, one line) even when the first
+    turn carries no id — that is the case v0 turned into an `AttributeError` stack."""
+    p = cli("turns", TID, "--before", "zz", sessions=idless)
     assert p.returncode == 1
-    assert "Traceback" in p.stderr and "AttributeError" in p.stderr
-
-
-@pytest.mark.xfail(strict=True, reason="D2: the output contract is one line, not a traceback")
-def test_d2_errors_are_one_line(idless):
-    p = cli("turns", "00000000-0000-0000-0000-000000000001", "--before", "t1", sessions=idless)
     assert p.stderr.startswith("companion: ") and p.stderr.count("\n") == 1
+    assert "Traceback" not in p.stderr
 
 
 def test_turns_without_before_survives_an_idless_turn(idless):
-    """The same file is fine without `--before`: the crash is in the filter, not the index."""
-    assert len(json.loads(cli("--json", "turns", "00000000-0000-0000-0000-000000000001",
-                              sessions=idless).stdout)) == 2
+    """The same file is fine without `--before`: the crash was in the filter, not the index."""
+    assert len(json.loads(cli("--json", "turns", TID, sessions=idless).stdout)) == 2
 
 
 # ---- D3: `grep --days` does not filter by date -----------------------------------------------------
