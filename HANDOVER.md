@@ -1,12 +1,12 @@
-# Handover — codex-companion (2026-12-12 late afternoon: defect batch 6 of 7 landed, **pushed**)
+# Handover — codex-companion (2026-12-12 evening: defect batch **closed**, 7 of 7, **pushed**)
 
 ## State
 
-`master` = `25fdfe2`, remote **`ssh://forgejo@git.serpentina.net/serpentina/codex-companion.git`**,
+`master` = `b79df4c`, remote **`ssh://forgejo@git.serpentina.net/serpentina/codex-companion.git`**,
 pushed with plain `git push origin master` (the remote was renamed from `elope/codex-companion` on
 2026-12-12, Andre's call; the first push that ever happened here was `d66c3cc`).
 
-`make check` → **73 passed, 1 xfailed** (offline). `make equiv` → rc 0, phase 1 "no fork", deltas named
+`make check` → **75 passed, 0 xfailed** (offline — no xfail left in the suite). `make equiv` → rc 0, phase 1 "no fork", deltas named
 one by one rather than allowed. `make live-check` was last measured `FREE: loaded 0, live 0` on `:4222`
 and has not been re-run since; **T4 is the one that needs it.**
 
@@ -44,21 +44,21 @@ proves and rollover coverage lives in the synthetic trees.
 
 ## Next action, exactly
 
-**D9** — the last one (`docs/PROTOCOL.md#known-defects`): `threads` prints a harness block as
-`first_prompt`, because `scan_thread` keeps the first `role=user` record and a real rollout writes
-`environment_context` before the human prompt. Fix = attribute the way `turn_index` already does (only a
-user message **after** the first `turn_context` counts), keep the old behaviour for a file that has no
-`turn_context` at all. Delete the `xfail(strict=True)` marker in `tests/test_defects.py` in the same
-commit, move the docs row to the fixed paragraph, and make `tests/golden/threads.json` package-sourced in
-`tests/golden.sh` with a sentence why — as `stats`, `tail` and `grep` already are. Then
-`./tests/golden.sh && make check && make equiv`.
+**T4 — the live round-trip** is the one real ticket left: extend `make live-check` with `turn/start` on a
+scratch thread and `thread/revert` back over it, reading the result with `thread/read`. It boots its **own**
+app-server (`LIVE_PORT=4222`); **never `:4500`** — that is the runtime this room talks to, and a revert
+there destroys my turns. `--kill` and a port of our own are what make it safe. It unblocks **C2** (`fork`)
+and **C3** (`revert`, implemented and never run).
 
-Then **T4** (`turn/start` + `thread/revert` on a scratch thread), which unblocks C2/C3.
+**The defect batch is closed** (2026-12-12, 7 of 7, one commit each, marker deleted in the same commit):
+D5 `f2e4d96`, D1 `c6d0f87` + the `--before` refusal ruling `7f15c1f`, D3 `464e64e`, D10 `9c37be5`,
+D8 `6d72d66`, D2 `ca2dd3d`, D4 `25fdfe2`, D9 `b79df4c`. `docs/PROTOCOL.md#known-defects` has one row left
+(D6) and its premise is stale. Tracker copy closed with the summary:
+`https://git.serpentina.net/serpentina/codex-companion/issues/1`.
 
-**Landed in this batch** (one commit each, marker deleted in the same commit): D5 `f2e4d96`,
-D1 `c6d0f87` + the `--before` refusal ruling `7f15c1f`, D3 `464e64e`, D10 `9c37be5`, D8 `6d72d66`,
-D2 `ca2dd3d`, D4 `25fdfe2`. The rule the batch set for itself: a characterisation test is **deleted** by
-the fix that makes its premise false, never left behind to negotiate for the bug.
+The rule this batch set, keep it: a characterisation test is **deleted** by the fix that makes its premise
+false — a test of a removed bug only ever negotiates for it. Goldens come from the pinned v0 unless a fix
+makes that impossible, and then `genp` + a sentence why (four do now: `stats`, `tail`, `grep`, `threads`).
 
 ## Test commands
 
