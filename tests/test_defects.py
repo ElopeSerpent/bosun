@@ -64,9 +64,22 @@ def test_d1_a_word_that_is_not_a_boolean_is_an_error(threeturns):
                "--inclusive", "maybe", sessions=threeturns).returncode == 2
 
 
-def test_before_that_matches_nothing_keeps_everything(threeturns):
-    """Characterisation of the other edge: no match => the loop never breaks => all rows."""
-    assert len(json.loads(cli("--json", "turns", TID, "--before", "ffffffff",
+def test_before_that_matches_nothing_refuses(threeturns):
+    """A typo'd boundary is an error, not the whole thread (ruling 2026-12-12).
+
+    The old behaviour returned every row, so a mistyped turn id silently meant "everything" —
+    and the caller of `--before` is a revert script, where everything is the maximum damage.
+    """
+    p = cli("--json", "turns", TID, "--before", "ffffffff", sessions=threeturns)
+    assert p.returncode == 1 and p.stdout == ""
+    assert p.stderr.count("\n") == 1 and "no turn" in p.stderr and "ffffffff" in p.stderr
+
+
+def test_before_that_matches_the_last_turn(threeturns):
+    """A boundary on the last turn is still a boundary: exclusive drops it, inclusive keeps it."""
+    assert len(json.loads(cli("--json", "turns", TID, "--before", "t3",
+                              sessions=threeturns).stdout)) == 2
+    assert len(json.loads(cli("--json", "turns", TID, "--before", "t3", "--inclusive",
                               sessions=threeturns).stdout)) == 3
 
 

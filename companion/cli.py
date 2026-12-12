@@ -51,14 +51,18 @@ def cmd_threads(a):
 def cmd_turns(a):
     rows = R.turn_index(R.rollout_path(a.thread))
     if a.before:
-        # The cut applies only when the boundary was found. With no match there is no boundary,
-        # and "everything before it" would be a guess (see docs/PROTOCOL.md: the typo hazard).
-        out = []
+        # A boundary that matches nothing is refused (ruling, 2026-12-12): the caller of
+        # `--before` is a revert script, and for it "the whole thread" is the maximum-damage
+        # answer to a typo'd turn id. No boundary => no silent list, one line and exit 1.
+        out, found = [], False
         for r in rows:
             if r["turn_id"].startswith(a.before):
-                rows = out if a.inclusive is False else out + [r]
+                rows, found = (out if a.inclusive is False else out + [r]), True
                 break
             out.append(r)
+        if not found:
+            P.die("no turn in %s matches --before %s (%d turns looked at)"
+                  % (a.thread, a.before, len(rows)), P.EXIT_ERROR)
     if a.json:
         print(_json(rows[-a.limit:] if a.limit else rows))
         return 0 if rows else 2
