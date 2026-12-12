@@ -1,15 +1,18 @@
-# Handover — codex-companion (2026-12-12, T5 landed, **pushed**)
+# Handover — codex-companion (2026-12-12 late afternoon: defect batch 6 of 7 landed, **pushed**)
 
 ## State
 
-`master` = `d66c3cc`, remote is **`ssh://forgejo@git.serpentina.net/serpentina/codex-companion.git`**
-(was `elope/codex-companion`, which was a misunderstanding — Andre's call 2026-12-12). This was the
-first push this repo ever had: `ls-remote` was empty, `push -u origin master` created the branch, and
-`ls-remote` now returns `d66c3cc` for `refs/heads/master`.
+`master` = `25fdfe2`, remote **`ssh://forgejo@git.serpentina.net/serpentina/codex-companion.git`**,
+pushed with plain `git push origin master` (the remote was renamed from `elope/codex-companion` on
+2026-12-12, Andre's call; the first push that ever happened here was `d66c3cc`).
 
-`make check` → **58 passed, 8 xfailed** (offline). `make equiv` → phase 1 "no fork", one intended delta
-(`stats`), phase 2 over 53 real rollouts. `make live-check` was not re-run this turn; it last measured
-`FREE: loaded 0, live 0` on `:4222`.
+`make check` → **73 passed, 1 xfailed** (offline). `make equiv` → rc 0, phase 1 "no fork", deltas named
+one by one rather than allowed. `make live-check` was last measured `FREE: loaded 0, live 0` on `:4222`
+and has not been re-run since; **T4 is the one that needs it.**
+
+**`https://git.serpentina.net/serpentina/codex-companion/issues/1`** is the batch, in plain words. It
+exists because Andre reads the tracker and the tracker had nothing — keep it updated, do not append a
+second one.
 
 ## What landed (T5, measured)
 
@@ -41,17 +44,21 @@ proves and rollover coverage lives in the synthetic trees.
 
 ## Next action, exactly
 
-**T3 — the seven open defects** (`docs/PROTOCOL.md#known-defects`), one commit each, in this order:
-**D5** (`free --json` exits 0 while busy — the heartbeat cannot switch off `support/appserver free` until
-it is fixed), **D1** (`--inclusive` cannot be turned off), **D3** (`--days` is a file count, not a date),
-**D8** (a cut grep snippet carries no `…`), **D2** (a `turn_context` without `turn_id` prints a
-traceback), **D4** (a grep hit reports a filename as `thread`), **D9** (see above). Their tests are the
-eight `xfail(strict=True)` cases in `tests/test_defects.py` (D1 has two). **A fix that lands without
-deleting its marker did not fix the thing.** Regenerate goldens after any output-visible change:
-`./tests/golden.sh`, then `make check && make equiv`.
+**D9** — the last one (`docs/PROTOCOL.md#known-defects`): `threads` prints a harness block as
+`first_prompt`, because `scan_thread` keeps the first `role=user` record and a real rollout writes
+`environment_context` before the human prompt. Fix = attribute the way `turn_index` already does (only a
+user message **after** the first `turn_context` counts), keep the old behaviour for a file that has no
+`turn_context` at all. Delete the `xfail(strict=True)` marker in `tests/test_defects.py` in the same
+commit, move the docs row to the fixed paragraph, and make `tests/golden/threads.json` package-sourced in
+`tests/golden.sh` with a sentence why — as `stats`, `tail` and `grep` already are. Then
+`./tests/golden.sh && make check && make equiv`.
 
-Then **T4** (`turn/start` + `thread/revert` on a scratch thread), which unblocks C2/C3. D10 needs a
-ruling, not a patch — see TASKS.md.
+Then **T4** (`turn/start` + `thread/revert` on a scratch thread), which unblocks C2/C3.
+
+**Landed in this batch** (one commit each, marker deleted in the same commit): D5 `f2e4d96`,
+D1 `c6d0f87` + the `--before` refusal ruling `7f15c1f`, D3 `464e64e`, D10 `9c37be5`, D8 `6d72d66`,
+D2 `ca2dd3d`, D4 `25fdfe2`. The rule the batch set for itself: a characterisation test is **deleted** by
+the fix that makes its premise false, never left behind to negotiate for the bug.
 
 ## Test commands
 
