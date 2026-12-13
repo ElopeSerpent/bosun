@@ -9,6 +9,7 @@ It should enable me to:
 - rename thread <thread_id_or_name> <new_name>
 
 All return zero on success and nonzero on error.
+Default local accept min. --remote --ws-token-path
 
 And the stateful commands:
 
@@ -17,10 +18,10 @@ And the stateful commands:
 - revert-to <marker_str> optional: <messag_to_inject> run reverts the marked thread, turn, item triple prints reverted thead_id, injects message, runs the thread if 
 - fork-at <marker_str> optional: <messag_to_inject> run forks a new thread from a marked thread, turn, item triple. prints reverted thread_id, runs the thread if run is given.
 - delete-mark; deletes a marker line 
-Bonus but not hard requirement: --backup for fork and revert saves the rollout log before the revert or fork as a copy in the rollouts dir with .bkp .bkp-1 etc.
+Bonus but not hard requirement: --backup If thread is local for fork and revert saves the rollout log before the revert or fork as a copy in the rollouts dir with .bkp .bkp-1 etc.
 
 
-Idea:
+Idea behind it:
 <skill bouy>call bouy drop before you expect more then 20k input. you return to that same marker anytime by invoking the bouy revert-to tool with the id of your marker, a summary of an artifact and a filepath to the artifact.</skill>
 
 An agent has a nice context, full of useful tool kowledge and project knowledge, but then the inevitable prompt of dread arrives:
