@@ -13,7 +13,7 @@ All return zero on success and nonzero on error.
 And the stateful commands:
 
 (CODEX_HOME have a file .threaderrc)
-- mark-thread <thread_id_or_name> <marker_str> writes the last turn_id and item_id and thread_id
+- drop <thread_id_or_name> <marker_str> writes the last turn_id and item_id and thread_id
 - revert-to <marker_str> optional: <messag_to_inject> run reverts the marked thread, turn, item triple prints reverted thead_id, injects message, runs the thread if 
 - fork-at <marker_str> optional: <messag_to_inject> run forks a new thread from a marked thread, turn, item triple. prints reverted thread_id, runs the thread if run is given.
 - delete-mark; deletes a marker line 
@@ -21,7 +21,7 @@ Bonus but not hard requirement: --backup for fork and revert saves the rollout l
 
 
 Idea:
-<skill stabf>call stabf mark-thread before you expect more then 20k input. you return to that same marker anytime by invoking the stabf revert-to tool with the id of your marker, a summary of an artifact and a filepath to the artifact.</skill>
+<skill bouy>call bouy drop before you expect more then 20k input. you return to that same marker anytime by invoking the bouy revert-to tool with the id of your marker, a summary of an artifact and a filepath to the artifact.</skill>
 
 An agent has a nice context, full of useful tool kowledge and project knowledge, but then the inevitable prompt of dread arrives:
 - Monkey: Hey look at this github issue does it apply here?: github url.
