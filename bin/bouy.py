@@ -7,7 +7,7 @@
 
 Set BOUY_REMOTE and BOUY_WS_TOKEN_PATH or pass the corresponding options.
 Use a capability token or already signed bearer token. Use wss or an SSH
-tunnel off-host. Marker records live in $CODEX_HOME/.threaderrc (JSON lines).
+tunnel off-host. Marker records live in $CODEX_HOME/.bouy (JSON lines).
 
 Listings are newest first. 0 means latest, -1 previous, etc. Exact IDs win.
 Fork and revert KEEP the selected turn/item. Revert changes conversation
@@ -57,7 +57,7 @@ except ImportError:
     sys.exit("Install with python3 -m pip install 'websockets>=15,<17'")
 
 HOME = Path(os.environ.get("CODEX_HOME") or "~/.codex").expanduser()
-MARKS = HOME / ".threaderrc"
+MARKS = HOME / ".bouy"
 
 
 def check(ok, reason):
