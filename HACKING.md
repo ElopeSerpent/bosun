@@ -1,6 +1,6 @@
 ## Layout
 
-    bin/companion        entry point only (exec `python3 -m companion`)
+    bin/bosun        entry point only (exec `python3 -m companion`)
     companion/protocol   names, paths, exit codes — no logic
     companion/rollout    the file face: a path in, data out, prints nothing
     companion/client     the live face: JSON-RPC over ws, prints nothing

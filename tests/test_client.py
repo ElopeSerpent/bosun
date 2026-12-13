@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from companion import client as C
+from bosun import client as C
 
 
 class Sock:
@@ -99,7 +99,7 @@ def test_hello_is_initialize_then_initialized():
     s = srv(sock)
     asyncio.run(s.hello())
     assert [f["method"] for f in sock.sent] == ["initialize", "initialized"]
-    assert sock.sent[0]["params"]["clientInfo"] == {"name": "companion", "title": "elope",
+    assert sock.sent[0]["params"]["clientInfo"] == {"name": "bosun", "title": "elope",
                                                     "version": "0.1"}
     assert "id" not in sock.sent[1]
 
@@ -118,6 +118,6 @@ def test_importing_the_client_needs_no_websockets():
     would take the whole package down. (This interpreter has no websockets — that is the test.)"""
     import subprocess
     import sys
-    q = subprocess.run([sys.executable, "-c", "import companion.client; print('ok')"],
+    q = subprocess.run([sys.executable, "-c", "import bosun.client; print('ok')"],
                        capture_output=True, text=True, cwd=str(__import__("pathlib").Path(__file__).resolve().parents[1]))
     assert q.returncode == 0 and q.stdout.strip() == "ok"

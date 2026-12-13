@@ -1,4 +1,4 @@
-# codex-companion — the only statuses this repo accepts (docs/RELEASE-BAR.md #1).
+# bosun — the only statuses this repo accepts (docs/RELEASE-BAR.md #1).
 #
 #   make check        offline: pytest -q + compileall + a --help smoke test. No port, no server.
 #   make goldens      regenerate tests/golden/ from the PINNED v0, not from the package.
@@ -31,9 +31,9 @@ compileall:
 	$(PY) -m compileall -q companion tests
 
 smoke:
-	@./bin/companion --help > /dev/null || { echo "smoke: --help failed"; exit 1; }
-	@./bin/companion --json threads --limit 1 > /dev/null || { echo "smoke: --json threads failed"; exit 1; }
-	@./bin/companion --json grep nomatch_zzzq > /dev/null; [ $$? -eq 2 ] || { echo "smoke: no-match must exit 2"; exit 1; }
+	@./bin/bosun --help > /dev/null || { echo "smoke: --help failed"; exit 1; }
+	@./bin/bosun --json threads --limit 1 > /dev/null || { echo "smoke: --json threads failed"; exit 1; }
+	@./bin/bosun --json grep nomatch_zzzq > /dev/null; [ $$? -eq 2 ] || { echo "smoke: no-match must exit 2"; exit 1; }
 	@echo "smoke: ok"
 
 goldens:
@@ -52,9 +52,9 @@ live-check:
 	@echo "server:      $(LIVE_URL)   (never :4500 — that is this room's runtime)"
 	"$(CODEX_APPSERVER_TEST_CLIENT)" serve --codex-bin "$(CODEX_BIN)" --listen $(LIVE_URL) --kill
 	@sleep 3; T=$$(mktemp); \
-	  echo "-- companion live"; \
-	  CODEX_APP_SERVER_URL=$(LIVE_URL) COMPANION_TOKEN_FILE=$$T timeout 60 ./bin/companion live; \
-	  echo "companion live -> rc $$?"; \
+	  echo "-- bosun live"; \
+	  CODEX_APP_SERVER_URL=$(LIVE_URL) BOSUN_TOKEN_FILE=$$T timeout 60 ./bin/bosun live; \
+	  echo "bosun live -> rc $$?"; \
 	  echo "-- reference client, same server"; \
 	  timeout 60 "$(CODEX_APPSERVER_TEST_CLIENT)" --url $(LIVE_URL) model-list >/tmp/live-check-model-list.log 2>&1; \
 	  echo "model-list     -> rc $$?  (log: /tmp/live-check-model-list.log)"; \

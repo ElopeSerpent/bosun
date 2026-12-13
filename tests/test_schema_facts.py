@@ -12,7 +12,7 @@ import pathlib
 
 import pytest
 
-from companion import protocol as P
+from bosun import protocol as P
 
 SCHEMA = pathlib.Path(os.path.expanduser(P.SCHEMA_DIR))
 pytestmark = pytest.mark.skipif(not (SCHEMA / "v2").is_dir(),

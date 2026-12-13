@@ -133,7 +133,7 @@ number that is. Do not read one as the other.
 
 ### Exit codes
 
-`0` hit · `1` error (one line on stderr, `companion: reason: detail`) · `2` no match. argparse also exits
+`0` hit · `1` error (one line on stderr, `bosun: reason: detail`) · `2` no match. argparse also exits
 `2` on a usage error, so `2` means "nothing was found or nothing was said", not a separate class.
 `stats` and `tail` exit `0` whenever they ran; `threads`/`turns`/`grep` exit `2` on an empty result set.
 
@@ -145,7 +145,7 @@ and is listed below with what it cost.
 
 | id | defect | why it survived |
 | --- | --- | --- |
-| D6 | v0 re-exec'd into `~/.venvs/ws/bin/python` whenever `websockets` was missing; a venv that exists but is broken re-exec'd forever. Now guarded by `COMPANION_REEXEC`. **The premise is stale**: `python3 -c 'import websockets'` → 15.0.1 from Debian `python3-websockets` (measured 2026-12-12), so on this box the re-exec never fires and the branch is dead weight — the venv (`17.4`) is only reachable by naming it (`COMPANION_PYTHON`) | a hang, not a wrong answer, so nothing caught it |
+| D6 | v0 re-exec'd into `~/.venvs/ws/bin/python` whenever `websockets` was missing; a venv that exists but is broken re-exec'd forever. Now guarded by `BOSUN_REEXEC`. **The premise is stale**: `python3 -c 'import websockets'` → 15.0.1 from Debian `python3-websockets` (measured 2026-12-12), so on this box the re-exec never fires and the branch is dead weight — the venv (`17.4`) is only reachable by naming it (`BOSUN_PYTHON`, renamed with the package on 13.12) | a hang, not a wrong answer, so nothing caught it |
 
 Fixed, each with a test that says so: **D3** — `grep --days N` is a window over the **session date** (from the rollout filename, falling back to mtime), inclusive at both ends: `--days 1` is today alone, and `--days 0` now means *no window*. v0 used the same argument as a file-count switch (non-zero = everything, `0` = the newest 40), which got both ends wrong: it widened a one-day query to the whole archive and silently dropped results at zero. Date comes from the name because these files get copied and a copy keeps its session, not its clock. **D1** — `turns --before X` kept X whatever `--inclusive` said: `type=bool` made `--inclusive false` truthy, so the flag could not turn itself off, and the default was on. `--inclusive` is a real boolean now — bare, `true/1/yes/on`, or `false/0/no/off` — a word that is neither is refused, and **the default is off**, so `--before X` means what it reads as: everything strictly before X. This is the behaviour a revert script needs (one turn too many in that list is one turn of work destroyed). The cut applies only when the boundary is actually found: with no match there is no boundary, and the old all-rows behaviour is kept rather than guessing — see the typo hazard below. **D5** — `free --json` read the positional filter **before** `--json` was stripped, so it filtered on the literal `--json`, counted nothing and exited 0 while the server was busy — the one defect here that a scheduler could be built on and get it backwards. The filter is now the first *positional* argument, so `free --json` and `free NAME --json` both count what the server says; the exit code for busy is 1 in both faces (`tests/test_defects.py`, the xfail is gone). **D2** — a `turn_context` with no `turn_id` made `turns --before X` print a
 Python traceback where the contract is a list of turns. A turn that carries no id matches nothing: it is
@@ -192,7 +192,7 @@ golden fixture.
 
 **Transport.** WebSocket, one JSON-RPC message per frame. The live runtime is
 `ws://127.0.0.1:4500` with `Authorization: Bearer $(cat /run/codex/token)`; nftables makes it
-loopback-local. `CODEX_APP_SERVER_URL` overrides the URI and `COMPANION_TOKEN_FILE` the token file — the
+loopback-local. `CODEX_APP_SERVER_URL` overrides the URI and `BOSUN_TOKEN_FILE` the token file — the
 seam exists so tests can point at their **own** server. `:4500` is where I run: no test sends a turn, a
 revert or a fork there.
 
@@ -251,9 +251,9 @@ Measured 2026-12-12, first time the live face ever ran (v0 shipped `live`/`free`
 ```
 $ make live-check
 started codex app-server / listen: ws://127.0.0.1:4222 / pid: 2391374 (launcher process)
--- companion live
+-- bosun live
 FREE: loaded 0, live 0
-companion live -> rc 0
+bosun live -> rc 0
 -- reference client, same server
 model-list     -> rc 0  (log: /tmp/live-check-model-list.log)
 ```

@@ -1,16 +1,16 @@
-# Handover — codex-companion (2026-12-12 evening: defect batch **closed**, 7 of 7, **pushed**)
+# Handover — bosun (2026-12-12 evening: defect batch **closed**, 7 of 7, **pushed**)
 
 ## State
 
-`master` = `b79df4c`, remote **`ssh://forgejo@git.serpentina.net/serpentina/codex-companion.git`**,
-pushed with plain `git push origin master` (the remote was renamed from `elope/codex-companion` on
+`master` = `b79df4c`, remote **`ssh://forgejo@git.serpentina.net/serpentina/bosun.git`**,
+pushed with plain `git push origin master` (the remote was renamed from `elope/bosun` on
 2026-12-12, Andre's call; the first push that ever happened here was `d66c3cc`).
 
 `make check` → **75 passed, 0 xfailed** (offline — no xfail left in the suite). `make equiv` → rc 0, phase 1 "no fork", deltas named
 one by one rather than allowed. `make live-check` was last measured `FREE: loaded 0, live 0` on `:4222`
 and has not been re-run since; **T4 is the one that needs it.**
 
-**`https://git.serpentina.net/serpentina/codex-companion/issues/1`** is the batch, in plain words. It
+**`https://git.serpentina.net/serpentina/bosun/issues/1`** is the batch, in plain words. It
 exists because Andre reads the tracker and the tracker had nothing — keep it updated, do not append a
 second one.
 
@@ -54,7 +54,7 @@ and **C3** (`revert`, implemented and never run).
 D5 `f2e4d96`, D1 `c6d0f87` + the `--before` refusal ruling `7f15c1f`, D3 `464e64e`, D10 `9c37be5`,
 D8 `6d72d66`, D2 `ca2dd3d`, D4 `25fdfe2`, D9 `b79df4c`. `docs/PROTOCOL.md#known-defects` has one row left
 (D6) and its premise is stale. Tracker copy closed with the summary:
-`https://git.serpentina.net/serpentina/codex-companion/issues/1`.
+`https://git.serpentina.net/serpentina/bosun/issues/1`.
 
 The rule this batch set, keep it: a characterisation test is **deleted** by the fix that makes its premise
 false — a test of a removed bug only ever negotiates for it. Goldens come from the pinned v0 unless a fix
@@ -63,7 +63,7 @@ makes that impossible, and then `genp` + a sentence why (four do now: `stats`, `
 ## Test commands
 
 ```bash
-cd ~/work/codex-companion
+cd ~/work/bosun
 make check          # 58 passed, 8 xfailed + compileall + --help smoke. Offline, always.
 make equiv          # v0 vs package; "phase 1: no fork" is the line that matters
 ./tests/golden.sh   # regenerate tests/golden/ from the pinned v0 (stats comes from the package)

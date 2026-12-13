@@ -3,10 +3,10 @@
 Ported from v0 (git b426408) command by command: same subcommands, same flag names, same
 formats, same exit codes. `--json` is a *global* flag and must come before the subcommand,
 because that is where v0 put it on the parser and every caller in the room already types it
-that way (`companion --json threads`). Changing it is a breaking change, not a fix.
+that way (`bosun --json threads`). Changing it is a breaking change, not a fix.
 
 Live-face rendering follows v0 except where a defect is named and fixed: on this face
-`--json` comes *after* the subcommand (`companion free --json` — the parser never sees these
+`--json` comes *after* the subcommand (`bosun free --json` — the parser never sees these
 commands), and since D5 a flag there is never mistaken for the positional filter.
 """
 import argparse
@@ -23,7 +23,7 @@ LIVE = {"live", "free", "send", "revert"}
 
 # `--help` prints this line, so it is part of the CLI contract v0 shipped with; the module
 # docstring is for readers of the source, not for argparse.
-DESCRIPTION = "companion \u2014 query and steer the running codex app-server and its rollout log."
+DESCRIPTION = "bosun \u2014 query and steer the running codex app-server and its rollout log."
 
 
 def _json(obj):
@@ -178,7 +178,7 @@ def _live_main(argv):
 def _reexec_for_websockets(argv):
     """The live face needs `websockets`; system python does not have it (11.12).
 
-    COMPANION_REEXEC stops the loop v0 had: with a venv that exists but is broken, v0 exec'd
+    BOSUN_REEXEC stops the loop v0 had: with a venv that exists but is broken, v0 exec'd
     itself forever (docs/PROTOCOL.md#known-defects, D6).
     """
     try:
@@ -186,14 +186,14 @@ def _reexec_for_websockets(argv):
         return
     except ImportError:
         pass
-    if os.environ.get("COMPANION_REEXEC"):
+    if os.environ.get("BOSUN_REEXEC"):
         P.die("websockets missing in %s" % sys.executable)
     if os.path.exists(P.VENV_PY):
-        os.environ["COMPANION_REEXEC"] = "1"
+        os.environ["BOSUN_REEXEC"] = "1"
         os.environ["PYTHONPATH"] = os.pathsep.join(
             [p for p in (os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                          os.environ.get("PYTHONPATH")) if p])
-        os.execv(P.VENV_PY, [P.VENV_PY, "-m", "companion"] + argv)
+        os.execv(P.VENV_PY, [P.VENV_PY, "-m", "bosun"] + argv)
     P.die("websockets missing and no venv at %s" % P.VENV_PY)
 
 
@@ -208,7 +208,7 @@ def _bool(text):
 
 
 def build_parser():
-    ap = argparse.ArgumentParser(prog="companion", description=DESCRIPTION)
+    ap = argparse.ArgumentParser(prog="bosun", description=DESCRIPTION)
     ap.add_argument("--json", action="store_true")
     sub = ap.add_subparsers(dest="cmd", required=True)
 

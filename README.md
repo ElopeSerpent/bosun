@@ -1,4 +1,4 @@
-# codex-companion
+# bosun
 
 Naming suggestions:
 bosun - Holds the ships record and navigates. 🚢
@@ -34,14 +34,14 @@ It is the merge of `codex-room/support/appserver` and `codex-room/support/recall
 grammar, built for an agent to call, not for me to re-type.
 
 ```
-companion threads                       # recent threads: turns, tool calls, rollovers, last request size
-companion turns  <id> [--limit N]       # per-turn table — THIS is where you find a good turn id to revert to
-companion grep "pattern" [--thread id]  # across rollouts, byte-capped snippets, --regex, exit 2 on no match
-companion tail   <id> [-n 2]            # last turns with his prompt and my cost
-companion stats  <id>                   # requests, token trajectory, tool calls by name, rollovers
-companion live | free                   # loaded vs live (`loaded` is not `running`), free exits 1 when busy
-companion send <id> "text"              # start a turn in an existing thread
-companion revert <id> --before-turn T   # thread/revert: history becomes the prefix before that turn
+bosun threads                       # recent threads: turns, tool calls, rollovers, last request size
+bosun turns  <id> [--limit N]       # per-turn table — THIS is where you find a good turn id to revert to
+bosun grep "pattern" [--thread id]  # across rollouts, byte-capped snippets, --regex, exit 2 on no match
+bosun tail   <id> [-n 2]            # last turns with his prompt and my cost
+bosun stats  <id>                   # requests, token trajectory, tool calls by name, rollovers
+bosun live | free                   # loaded vs live (`loaded` is not `running`), free exits 1 when busy
+bosun send <id> "text"              # start a turn in an existing thread
+bosun revert <id> --before-turn T   # thread/revert: history becomes the prefix before that turn
 ```
 
 ## Non-goals

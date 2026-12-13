@@ -57,7 +57,7 @@ def test_no_match_exits_2():
 def test_unknown_thread_exits_1_with_one_line():
     p = cli("stats", "00000000-0000-0000-0000-000000000000")
     assert p.returncode == 1
-    assert p.stderr.startswith("companion: no rollout for thread ")
+    assert p.stderr.startswith("bosun: no rollout for thread ")
     assert p.stderr.count("\n") == 1
 
 

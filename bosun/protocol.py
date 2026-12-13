@@ -1,4 +1,4 @@
-"""protocol — the two surfaces companion touches, and the contract it emits.
+"""protocol — the two surfaces bosun touches, and the contract it emits.
 
 Facts here are cited, not remembered (docs/RELEASE-BAR.md #3):
   * rollout JSONL  : ~/.codex/sessions/YYYY/MM/DD/rollout-<thread>[_<window>].jsonl
@@ -46,14 +46,14 @@ TOOL_CALL_ITEMS = ("function_call", "custom_tool_call")
 # the test owns: CODEX_APP_SERVER_URL is also what the upstream test client reads
 # (`codex-app-server-test-client --url`, [env: CODEX_APP_SERVER_URL]).
 URI = os.environ.get("CODEX_APP_SERVER_URL") or "ws://127.0.0.1:4500"
-TOKEN_FILE = os.environ.get("COMPANION_TOKEN_FILE") or "/run/codex/token"
+TOKEN_FILE = os.environ.get("BOSUN_TOKEN_FILE") or "/run/codex/token"
 # v0 re-exec'd into this interpreter when `websockets` was missing. The premise is stale:
 # system python3 has 15.0.1 (Debian python3-websockets), measured 2026-12-12, so this only
-# fires for a stripped interpreter named via COMPANION_PYTHON. PROTOCOL.md#known-defects D6.
+# fires for a stripped interpreter named via BOSUN_PYTHON. PROTOCOL.md#known-defects D6.
 VENV_PY = os.path.expanduser("~/.venvs/ws/bin/python")
-CLIENT_INFO = {"name": "companion", "title": "elope", "version": "0.1"}
+CLIENT_INFO = {"name": "bosun", "title": "elope", "version": "0.1"}
 
-# Methods companion calls; params live in <SCHEMA_DIR>/v2/<Name>Params.json.
+# Methods bosun calls; params live in <SCHEMA_DIR>/v2/<Name>Params.json.
 M_INITIALIZE = "initialize"                    # InitializeParams
 M_INITIALIZED = "initialized"                  # notification, no reply
 M_THREAD_LOADED_LIST = "thread/loaded/list"    # {cursor?, limit?}
@@ -64,7 +64,7 @@ STATUS_ACTIVE = "active"                       # thread/read -> status.type
 
 # --- output contract -------------------------------------------------------
 EXIT_OK = 0        # hit
-EXIT_ERROR = 1     # error; one line on stderr: `companion: reason: detail`
+EXIT_ERROR = 1     # error; one line on stderr: `bosun: reason: detail`
 EXIT_NOMATCH = 2   # no match (argparse also exits 2 on usage errors -- PROTOCOL.md#exit-codes)
 DEFAULT_MAX_BYTES = 8192
 
@@ -76,7 +76,7 @@ def sessions_root():
 
 def die(msg, code=EXIT_ERROR):
     """One line on stderr -- a hook or a script parses this, so keep it single-line."""
-    sys.stderr.write("companion: %s\n" % msg)
+    sys.stderr.write("bosun: %s\n" % msg)
     sys.exit(code)
 
 

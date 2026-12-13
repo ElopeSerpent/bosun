@@ -1,4 +1,4 @@
-# TASKS — codex-companion
+# TASKS — bosun
 
 Rule, since 2026-12-12 (docs/RELEASE-BAR.md #2): **a feature ticket may not open before the test that
 closes it exists.** Ticket 1 is tests for that reason. A ticket below that is `blocked` is not waiting for
@@ -19,8 +19,8 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       commands + 6 real-rollout commands (measured 2026-12-12).
 - [x] **T2 · live-face acceptance harness** — `make live-check` boots its **own** app-server with
       `CODEX_APPSERVER_TEST_CLIENT` on `ws://127.0.0.1:4222` and runs the handshake +
-      `thread/loaded/list` + `thread/read` through companion, then the reference client beside it.
-      Measured: `FREE: loaded 0, live 0`, `companion live -> rc 0`. State-changing calls are **not** in
+      `thread/loaded/list` + `thread/read` through bosun, then the reference client beside it.
+      Measured: `FREE: loaded 0, live 0`, `bosun live -> rc 0`. State-changing calls are **not** in
       it yet, so C2/C3 stay blocked (below).
 
 - [x] **T3a · D7 — one JSON shape** — `stats --json` printed indented (2) and nothing else did. Fixed
@@ -58,7 +58,7 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       with a traceback), **D4** (a grep hit named the file where `threads`/`stats` name the thread),
       **D9** (`first_prompt` was a harness block; attributed by `turn_context` the way `turn_index`
       already does, with the no-`turn_context` fallback kept). `make check` → **75 passed, 0 xfailed**.
-      Tracker copy: serpentina/codex-companion#1. What is left on the known-defects list is **D6** only,
+      Tracker copy: serpentina/bosun#1. What is left on the known-defects list is **D6** only,
       and its premise is stale (dead branch on this box).
 
 ## Blocked — no test yet, so no work
@@ -71,14 +71,14 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       app-server ws connectable, newest rollout path. Its body needs correcting first: it said "names
       `~/.venvs/ws` as the live-face interpreter", and the premise is stale — `python3` has websockets
       15.0.1 on this box (docs/PROTOCOL.md#known-defects D6), so the live face already runs there.
-      Test: `companion doctor --json` exits 0 here and names the interpreter that is actually running.
+      Test: `bosun doctor --json` exits 0 here and names the interpreter that is actually running.
 - [ ] **C2 · `fork <id> [--before-turn T]`** — `thread/fork` params are unverified; read
       `~/work/app-server-schema/v2/ThreadForkParams.json` first, then implement. Blocked: T4.
 - [ ] **C3 · `revert <id> --before-turn T --yes`** — implemented, never run. It takes my turns, not my
       files (`v2/ThreadRevertParams.json`: "does not revert local file changes"). Guard: refuse without
       `--yes`, and refuse to revert the thread I am running in. Blocked: T4.
 - [ ] **C4 · `--format tsv`** — for piping into `awk`/`sort | column`.
-      Test: `companion turns <id> --format tsv | awk '{s+=$2} END {print s}'` equals the tool_calls sum in
+      Test: `bosun turns <id> --format tsv | awk '{s+=$2} END {print s}'` equals the tool_calls sum in
       `stats`. Test to write: a golden per command in tsv form, same normalization as T1.
 - [ ] **C5 · `export <id>`** — foldable markdown transcript for Andre (port `support/recall md`),
       byte-capped per item. Test: a thread exports under 40 KB and his messages are verbatim.

@@ -1,7 +1,7 @@
 #!/bin/sh
 # tests/equiv.sh [OLD] [NEW] — run the same commands through two builds and diff stdout + exit code.
 #
-# Default OLD = tests/v0/companion (the single-file v0, pinned at git b426408), NEW = bin/companion.
+# Default OLD = tests/v0/companion (the single-file v0, pinned at git b426408), NEW = bin/bosun.
 #
 # Phase 1 (fixture): both run over tests/fixtures/sessions — OLD through a throwaway HOME
 #   (v0 hardcodes ~/.codex/sessions and has no seam), NEW through CODEX_SESSIONS_DIR. The tree is
@@ -14,7 +14,7 @@
 set -u
 cd "$(dirname -- "$0")/.." || exit 1
 OLD=${1:-tests/v0/companion}
-NEW=${2:-bin/companion}
+NEW=${2:-bin/bosun}
 THREAD=${EQ_THREAD:-01a2687a-caac-79d1-bdf6-4f742adc6271}
 EQHOME=$(mktemp -d)
 trap 'rm -rf "$EQHOME"' EXIT

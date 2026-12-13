@@ -1,7 +1,7 @@
 """Shared fixtures: the fixture rollout tree, and the two ways to address them.
 
 Nothing here imports the package: the read face is tested through the real entry point
-(`bin/companion`, a subprocess) because exit codes and stdout formatting are the contract.
+(`bin/bosun`, a subprocess) because exit codes and stdout formatting are the contract.
 """
 import json
 import os
@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))                       # so tests can `import companion.rollout`
+sys.path.insert(0, str(ROOT))                       # so tests can `import bosun.rollout`
 FIXTURES = ROOT / "tests" / "fixtures" / "sessions"
 GOLDEN = ROOT / "tests" / "golden"
 
@@ -28,7 +28,7 @@ def cli(*args, sessions=FIXTURES, home=None):
     env.pop("COMPANION_REEXEC", None)
     if sessions is not None:
         env["CODEX_SESSIONS_DIR"] = str(sessions)
-    return subprocess.run([str(ROOT / "bin" / "companion")] + [str(a) for a in args],
+    return subprocess.run([str(ROOT / "bin" / "bosun")] + [str(a) for a in args],
                           capture_output=True, text=True, env=env, cwd=str(ROOT))
 
 

@@ -9,7 +9,7 @@ import json
 import pytest
 from conftest import FIXTURES, THREAD, TURN_1, cli, rec, tree
 
-from companion import rollout as R
+from bosun import rollout as R
 
 
 def fixture_file():
@@ -106,7 +106,7 @@ def test_tail_json_refuses_when_it_is_over_budget_and_names_the_way_out():
     says what to do instead -- a document that big is a file, not a stdout read."""
     p = cli("--json", "tail", THREAD, "-n", "1")
     assert p.returncode == 1
-    assert p.stderr.startswith("companion: tail --json is ") and p.stderr.count("\n") == 1
+    assert p.stderr.startswith("bosun: tail --json is ") and p.stderr.count("\n") == 1
     assert "--json-file" in p.stderr
 
 

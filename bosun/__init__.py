@@ -1,4 +1,4 @@
-"""companion — introspection for a codex app-server: the rollout log and the live server.
+"""bosun — introspection for a codex app-server: the rollout log and the live server.
 
 Layering, and the only rule it has:
   protocol — names, paths, exit codes. No logic.

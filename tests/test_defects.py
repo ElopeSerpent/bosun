@@ -22,8 +22,8 @@ import subprocess
 import pytest
 from conftest import FIXTURES, GOLDEN, ROOT, THREAD, cli, rec, tree
 
-from companion import cli as CLI
-from companion import rollout as R
+from bosun import cli as CLI
+from bosun import rollout as R
 
 
 # ---- D1: `--inclusive` cannot be turned off (`type=bool` makes "false" truthy) ----------------------
@@ -108,7 +108,7 @@ def test_d2_no_id_and_no_match_refuses_instead_of_crashing(idless):
     turn carries no id — that is the case v0 turned into an `AttributeError` stack."""
     p = cli("turns", TID, "--before", "zz", sessions=idless)
     assert p.returncode == 1
-    assert p.stderr.startswith("companion: ") and p.stderr.count("\n") == 1
+    assert p.stderr.startswith("bosun: ") and p.stderr.count("\n") == 1
     assert "Traceback" not in p.stderr
 
 
@@ -291,7 +291,7 @@ def no_websockets():
 def test_d6_reexec_guard_stops_the_loop(monkeypatch):
     """COMPANION_REEXEC=1 means "we already re-exec'd once", so the second pass names the
     interpreter and leaves instead of exec'ing forever (v0 had no such guard)."""
-    from companion import cli as _c
+    from bosun import cli as _c
     monkeypatch.setenv("COMPANION_REEXEC", "1")
     with no_websockets(), pytest.raises(SystemExit) as e:
         _c._reexec_for_websockets(["live"])
@@ -299,7 +299,7 @@ def test_d6_reexec_guard_stops_the_loop(monkeypatch):
 
 
 def test_d6_no_venv_is_named_not_executed(monkeypatch):
-    from companion import cli as _c
+    from bosun import cli as _c
     import os as _os
     monkeypatch.delenv("COMPANION_REEXEC", raising=False)
     monkeypatch.setattr(_os.path, "exists", lambda p: False)
@@ -313,12 +313,12 @@ def test_live_face_without_a_token_dies_in_one_line():
     `python3-websockets`), so the default interpreter takes the live path directly. It must still
     fail as one line, and must never open a socket here: no token file, and :4500 is the live runtime.
     """
-    env = dict(os.environ, COMPANION_TOKEN_FILE="/nonexistent/companion-token")
+    env = dict(os.environ, BOSUN_TOKEN_FILE="/nonexistent/companion-token")
     env.pop("CODEX_APP_SERVER_URL", None)
-    q = subprocess.run([str(ROOT / "bin" / "companion"), "live"], capture_output=True,
+    q = subprocess.run([str(ROOT / "bin" / "bosun"), "live"], capture_output=True,
                        text=True, env=env, cwd=str(ROOT), timeout=30)
     assert q.returncode == 1
-    assert q.stderr.startswith("companion: ") and "Traceback" not in q.stderr
+    assert q.stderr.startswith("bosun: ") and "Traceback" not in q.stderr
 
 
 # ---- D8: a cut grep snippet carries a `…` (fixed 2026-12-12) ---------------------------------------
