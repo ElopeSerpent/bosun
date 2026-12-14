@@ -206,7 +206,11 @@ class Client:
         return self.call("thread/read", threadId=tid)["thread"]
 
     def threads(self):
-        return self.pages("thread/list", sortKey="updated_at", modelProviders=[], limit=50)
+        seen = set()
+        for thread in self.pages("thread/list", sortKey="updated_at", modelProviders=[], limit=50):
+            if thread["id"] not in seen:
+                seen.add(thread["id"])
+                yield thread
 
     def resolve(self, ref):
         try:
