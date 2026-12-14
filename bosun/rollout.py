@@ -41,18 +41,22 @@ def thread_id_of(path):
     return m.group(1) if m else os.path.basename(path)
 
 
-def iter_records(path):
+def iter_records(path, *, strict=False):
     """(ordinal, record) for every parseable line. Unreadable file -> nothing, no crash:
-    another uid's rollout is not my error."""
+    another uid's rollout is not my error. Use strict=True before read-modify-write."""
     try:
-        fh = open(path, errors="replace")
+        fh = open(path, encoding="utf-8", errors="strict" if strict else "replace")
     except OSError:
+        if strict:
+            raise
         return
     with fh:
         for ordinal, line in enumerate(fh):
             try:
                 yield ordinal, json.loads(line)
             except ValueError:
+                if strict:
+                    raise
                 continue
 
 
@@ -72,6 +76,86 @@ def text_of(payload):
 
 def role_of(payload):
     return str(payload.get("role") or payload.get("type") or "").lower()
+
+
+def _require_context(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def _context_entry(key, item):
+    if item["type"] == "function_call_output":
+        name = item.get("name")
+        _require_context(item.get("namespace") == "agent" and isinstance(item.get("output"), str),
+                         f"unsupported context output for {key}")
+        entry = dict(kind="untrusted", value=item["output"])
+        derived = "".join(ch for ch in key.replace(" ", "_")
+                          if ch.isascii() and (ch.isalnum() or ch == "_"))[:128] or "untrusted_content"
+        if name and name != derived:
+            entry["name"] = name
+        return entry
+    _require_context(item["type"] == "message" and item["role"] in ("developer", "user")
+                     and len(item["content"]) == 1, f"unsupported context message for {key}")
+    trusted = item["role"] == "developer"
+    tag = key if trusted else "external_" + key
+    text = text_of(item)
+    start, end = f"<{tag}>", f"</{tag}>"
+    _require_context(text.startswith(start) and text.endswith(end), f"incomplete context for {key}")
+    return dict(kind="application" if trusted else "untrusted", value=text[len(start):-len(end)])
+
+
+def additional_context(path):
+    """Resolve the current source map using world-state merge patches and item IDs.
+
+    Old response items can outlive a removed key. Older servers without an
+    index can only provide historical evidence, never a safe merge base.
+    """
+    refs, items = {}, {}
+    indexed = False
+    for _, row in iter_records(path, strict=True):
+        payload = row.get("payload") or {}
+        if row["type"] == P.R_WORLD_STATE:
+            state = payload["state"]
+            if payload["full"]:
+                refs.clear()
+            if "additional_context" in state:
+                indexed = True
+                patch = state["additional_context"]
+                if patch is None:
+                    refs.clear()
+                else:
+                    for key, ref in patch.items():
+                        if ref is None:
+                            refs.pop(key, None)
+                        else:
+                            refs[key] = ref
+        elif row["type"] == P.R_COMPACTED:
+            # A checkpoint may contain the only copy of a carried item.
+            history = payload.get("replacement_history") or []
+            metadata = payload.get("replacement_history_metadata") or []
+            carried = {}
+            for n, item in enumerate(history):
+                meta = metadata[n] if n < len(metadata) else None
+                if item.get("id") and (item["id"] in items or _context_candidate(item, meta)):
+                    carried[item["id"]] = item
+            items = carried
+        elif row["type"] == P.R_RESPONSE_ITEM and _context_candidate(payload, row.get("metadata")):
+            items[payload["id"]] = payload
+    if not indexed and items:
+        return dict(additionalContext=None, additional_context=None, historical_items=list(items.values()))
+    active = {}
+    for key, (_, item_id) in refs.items():
+        _require_context(item_id in items, f"missing context item {item_id} for {key}")
+        active[key] = items[item_id]
+    return dict(additionalContext={key: _context_entry(key, item) for key, item in active.items()},
+                additional_context=refs, response_items=active)
+
+
+def _context_candidate(item, metadata=None):
+    if (metadata or {}).get("additional_context_tool_output"):
+        return True
+    meta = item.get("internal_chat_message_metadata_passthrough") or {}
+    return any(str(k).startswith("additional_content.") for k in meta.get("content_item_kinds") or [])
 
 
 def turn_index(path):

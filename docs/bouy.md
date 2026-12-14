@@ -43,3 +43,31 @@ in the thread
 - Agent: Can I now continue my work?
 
 Fork works similar but that way the history of the work is also saved in rollout.
+
+## Additional context
+
+[Open the captured JSON](bouy-context-dump.json) to compare a Bouy request preview, rollout records and the model-facing Responses input. These excerpts come from two isolated Codex 0.177.4 app-server runs using a local mock model. Only the relevant items and world-state changes are included.
+
+Run the repository's `bin/bouy` with its sibling `bosun` package available. The read and preview commands below do not start a turn.
+
+```sh
+bin/bouy get-context my-thread --dump
+bin/bouy get-context my-thread handover
+bin/bouy set-context my-thread handover --file HANDOVER.md --dry-run
+```
+
+**Writing starts a model turn on an idle thread**, even with no user message. On an active thread use `--message` to steer. There is no separate context mutation RPC. A successful write means the server accepted the request. Wait for delivery before another update because the read and write are separate operations.
+
+```sh
+bin/bouy set-context my-thread brief "Keep CLI flags."
+bin/bouy set-context my-thread handover --file HANDOVER.md --message "Continue."
+printf '%s' "Run tests." | bin/bouy set-context my-thread handover -
+bin/bouy set-context my-thread brief --delete
+```
+
+Each write supplies the **whole** `additionalContext` map. If `brief` is active, adding `handover` sends both keys. The rollout records just the change in a partial `world_state`. Each key maps to a fingerprint and a response item ID. The ID links to the actual text. With `features.untrusted_as_tool_output` enabled, the model sees a named `agent` function output. With it disabled the model sees a user message such as `<external_handover>Run tests.</external_handover>`. Deleting `brief` removes its active reference. In the dump it still appears in that request and disappears after the next token-budget reset.
+
+- `get-context` returns the reconstructed map as JSON. With a key it prints the recorded text verbatim. `--dump` shows the references and matching rollout payloads. Treat the dump as sensitive.
+- `set-context` takes a literal, stdin, or a UTF-8 file snapshot. All writes use untrusted text. Codex may truncate large values. Editing the file later has no effect until the next write.
+- `--replace` sends only the given key and drops all other active keys. Use it for the first write before a rollout exists, or for an intentional replacement on a remote server.
+- There is no getter RPC. Reads and merges use Bosun's local rollout reader with the path from `thread/read` under `CODEX_HOME` on a loopback endpoint. They reflect persisted state and can lag pending input. On Codex 0.173.0 we observed recorded items without an active index. In that case `get-context --dump` reports historical evidence with `additionalContext: null`, and automatic merging is unavailable.

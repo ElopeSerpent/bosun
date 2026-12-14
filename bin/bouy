@@ -3,7 +3,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["websockets>=15,<17"]
 # ///
-"""Standalone Codex app-server client. Run bouy.py -h for usage.
+"""Codex app-server client. Local context reads require the sibling bosun package. Run bouy.py -h for usage.
 
 Set BOUY_REMOTE and BOUY_WS_TOKEN_PATH or pass the corresponding options.
 Use a capability token or already signed bearer token. Use wss or an SSH
@@ -32,6 +32,14 @@ Examples:
   bouy.py fork-at before-review "Read artifact.md" --run
   bouy.py revert-to before-review --backup
   bouy.py send-message my-thread < prompt.txt
+  bouy get-context my-thread --dump
+  bouy set-context my-thread brief "Keep CLI flags." --dry-run
+  bouy set-context my-thread handover --file HANDOVER.md --message "Continue."
+
+set-context starts a model turn when idle. Active turns require --message
+to steer. It merges the local rollout's recorded additionalContext keys.
+Use --replace for a one-key replacement, including on remote servers.
+See set-context -h for details.
 
 Without --run a marker message is only injected. With --run it becomes
 the new turn's input. --run alone sends 'Continue.'. Success means the
@@ -96,6 +104,20 @@ def args():
     revert = command("revert", "thread", "turn")
     revert.add_argument("item", nargs="?", default="0")
     revert.add_argument("--wait-idle", type=float, default=0, metavar="SECONDS")
+    get = command("get-context", "thread")
+    get.add_argument("key", nargs="?", help="print only this value as plain text")
+    get.add_argument("--dump", action="store_true", help="include rollout references and payloads")
+    put = command("set-context", "thread", "key")
+    put.description = ("Starts a turn (idle) or steers with --message (active). "
+                       "Sends untrusted text and preserves other recorded keys by default. "
+                       "Serialize updates and wait for delivery between writes.")
+    source = put.add_mutually_exclusive_group(required=True)
+    source.add_argument("value", nargs="?", help="literal text or - for stdin")
+    source.add_argument("--file", type=Path, help="read a UTF-8 snapshot")
+    source.add_argument("--delete", action="store_true", help="remove this key from the active set")
+    put.add_argument("--message", dest="prompt", help="user input for the same turn")
+    put.add_argument("--replace", action="store_true", help="discard ALL other keys without reading the rollout")
+    put.add_argument("--dry-run", action="store_true", help="print the proposed RPC without resuming or sending")
     command("rename", "thread", "name")
     command("drop", "thread", "marker").add_argument("--replace", action="store_true")
     command("delete-mark", "marker")
@@ -130,6 +152,15 @@ def args():
             a.message = sys.stdin.read()
         if a.message is not None and not a.message.strip():
             p.error("empty message")
+    if a.cmd == "set-context":
+        if not a.key.strip() or (a.prompt is not None and not a.prompt.strip()):
+            p.error("empty key or message")
+        if a.delete and a.replace:
+            p.error("--delete cannot be combined with --replace")
+        if a.file:
+            a.value = a.file.expanduser().read_bytes().decode("utf-8")
+        elif a.value == "-":
+            a.value = sys.stdin.read()
     return a
 
 
@@ -237,19 +268,28 @@ class Client:
         check(t["id"] == tid, "unexpected resumed thread ID")
         return t
 
-    def message(self, tid, text, inject=False):
-        t = self.loaded(tid)
+    def message(self, tid, text, inject=False, *, context=None, dry_run=False):
+        t = self.read(tid) if dry_run else self.loaded(tid)
         if inject:
             self.call("thread/inject_items", threadId=tid, items=[message("user", text)])
             return
-        data = dict(threadId=tid, input=[dict(type="text", text=text)])
+        data = dict(threadId=tid, input=[dict(type="text", text=text)] if text is not None else [])
+        if context is not None:
+            data["additionalContext"] = context
         if t["status"]["type"] == "active":
+            check(text, "active thread requires --message to steer")
             turn = next(self.turns(tid, "notLoaded", 1), None)
             check(turn and turn["status"] == "inProgress", "active turn changed, retry")
-            self.call("turn/steer", expectedTurnId=turn["id"], **data)
+            method = "turn/steer"
+            data["expectedTurnId"] = turn["id"]
         else:
-            check(t["status"]["type"] == "idle", "thread unavailable")
-            self.call("turn/start", **data)
+            check(t["status"]["type"] == "idle" or (dry_run and t["status"]["type"] == "notLoaded"),
+                  "thread unavailable")
+            method = "turn/start"
+        if dry_run:
+            print(json.dumps(dict(method=method, params=data), ensure_ascii=False, indent=2))
+        else:
+            self.call(method, **data)
 
 
 def message(role, text):
@@ -298,12 +338,17 @@ def select(rows, ref, kind):
     raise ValueError(f"{kind} not found: {ref}")
 
 
-def backup(t, remote):
-    check(urlsplit(remote).hostname in ("localhost", "127.0.0.1", "::1"), "backup needs a local daemon")
+def rollout_path(t, remote):
+    check(urlsplit(remote).hostname in ("localhost", "127.0.0.1", "::1"), "requires a local daemon")
     check(t.get("path"), "no local rollout path")
     path = Path(t["path"]).resolve(strict=True)
     check(path.is_relative_to(HOME.resolve()) and path.suffix == ".jsonl" and t["id"] in path.name,
           "expected a local rollout under CODEX_HOME")
+    return path
+
+
+def backup(t, remote):
+    path = rollout_path(t, remote)
     with path.open("rb") as src:
         for n in count():
             target = Path(str(path) + (f".bkp-{n}" if n else ".bkp"))
@@ -321,6 +366,41 @@ def backup(t, remote):
                 raise
             print(f"backup: {target}", file=sys.stderr)
             return
+
+
+def context_command(c, a, tid):
+    context = {}
+    if a.cmd == "get-context" or not a.replace:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        try:
+            from bosun.rollout import additional_context
+        except ImportError as exc:
+            raise RuntimeError("local context reads require the sibling bosun package") from exc
+        try:
+            snapshot = additional_context(rollout_path(c.read(tid), a.remote))
+        except FileNotFoundError as exc:
+            raise ValueError("no local rollout yet, use --replace for the first key on a new thread") from exc
+        if snapshot["additionalContext"] is None:
+            if a.cmd == "get-context" and a.dump and a.key is None:
+                print(json.dumps(snapshot, ensure_ascii=False, indent=2))
+                return
+            raise ValueError("no active context index in rollout, use get-context --dump to inspect history")
+        context = snapshot["additionalContext"]
+    if a.cmd == "get-context":
+        if a.key is not None:
+            check(a.key in context, f"unknown context key: {a.key}")
+            if not a.dump:
+                sys.stdout.write(context[a.key]["value"])
+                return
+            snapshot = {name: {a.key: values[a.key]} for name, values in snapshot.items()}
+        print(json.dumps(snapshot if a.dump else context, ensure_ascii=False, indent=2))
+        return
+    if a.delete:
+        check(a.key in context, f"unknown context key: {a.key}")
+        del context[a.key]
+    else:
+        context[a.key] = dict(kind="untrusted", value=a.value)
+    c.message(tid, a.prompt, context=context, dry_run=a.dry_run)
 
 
 def prefix(c, tid, turn, anchor):
@@ -400,6 +480,8 @@ def main():
             check(record["remote"] == a.remote, "marker belongs to another endpoint")
             return restore(c, a, record["thread_id"], record["turn_id"], record["item_id"])
         tid = c.resolve(a.thread)
+        if a.cmd in ("get-context", "set-context"):
+            return context_command(c, a, tid)
         if a.cmd == "drop":
             turn = select(c.turns(tid, "notLoaded", 1), "0", "turn")[0]["id"]
             item = select(c.items(tid, turn), "0", "item")[0]["id"]
