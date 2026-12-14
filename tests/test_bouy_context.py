@@ -90,6 +90,8 @@ def test_cli_merge_preview_and_steer(tmp_path, monkeypatch, capsys):
     assert preview["params"]["additionalContext"] == {
         "brief": dict(kind="untrusted", value="original"),
         "handover": dict(kind="untrusted", value="☃\r\n")}
+    preview = json.loads(invoke("set-context", "meta", "--kind", "application", "why", "--dry-run"))
+    assert preview["params"]["additionalContext"]["meta"] == dict(kind="application", value="why")
     assert not calls
     invoke("set-context", "brief", "--delete")
     assert calls.pop() == ("turn/start", dict(threadId="tid", input=[], additionalContext={}))

@@ -109,13 +109,16 @@ def args():
     get.add_argument("--dump", action="store_true", help="include rollout references and payloads")
     put = command("set-context", "thread", "key")
     put.description = ("Starts a turn (idle) or steers with --message (active). "
-                       "Sends untrusted text and preserves other recorded keys by default. "
+                       "Preserves other recorded keys by default. --kind untrusted renders as a "
+                       "named function output; --kind application renders as a developer message. "
                        "Serialize updates and wait for delivery between writes.")
     source = put.add_mutually_exclusive_group(required=True)
     source.add_argument("value", nargs="?", help="literal text or - for stdin")
     source.add_argument("--file", type=Path, help="read a UTF-8 snapshot")
     source.add_argument("--delete", action="store_true", help="remove this key from the active set")
     put.add_argument("--message", dest="prompt", help="user input for the same turn")
+    put.add_argument("--kind", choices=["untrusted", "application"], default="untrusted",
+                     help="delivery channel: function output (default) or developer message")
     put.add_argument("--replace", action="store_true", help="discard ALL other keys without reading the rollout")
     put.add_argument("--dry-run", action="store_true", help="print the proposed RPC without resuming or sending")
     command("rename", "thread", "name")
@@ -399,7 +402,7 @@ def context_command(c, a, tid):
         check(a.key in context, f"unknown context key: {a.key}")
         del context[a.key]
     else:
-        context[a.key] = dict(kind="untrusted", value=a.value)
+        context[a.key] = dict(kind=a.kind, value=a.value)
     c.message(tid, a.prompt, context=context, dry_run=a.dry_run)
 
 

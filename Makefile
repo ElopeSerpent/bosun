@@ -28,7 +28,7 @@ pytest:
 	$(PYTEST) -q
 
 compileall:
-	$(PY) -m compileall -q companion tests
+	$(PY) -m compileall -q bosun tests
 
 smoke:
 	@./bin/bosun --help > /dev/null || { echo "smoke: --help failed"; exit 1; }
@@ -61,4 +61,4 @@ live-check:
 	  pkill -f 'listen ws://127.0.0.1:422[2]' || true; rm -f $$T
 
 clean:
-	rm -rf __pycache__ companion/__pycache__ tests/__pycache__ .pytest_cache
+	rm -rf __pycache__ bosun/__pycache__ tests/__pycache__ .pytest_cache
