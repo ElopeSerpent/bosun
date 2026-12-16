@@ -5,6 +5,9 @@ formats, same exit codes. `--json` is a *global* flag and must come before the s
 because that is where v0 put it on the parser and every caller in the room already types it
 that way (`bosun --json threads`). Changing it is a breaking change, not a fix.
 
+`last-user` and `last-agent` (2026-12-16) have no v0 parent: they are the two halves the
+codex-room SessionStart hook was hand-cutting out of `tail`, promoted to first-class commands.
+
 Live-face rendering follows v0 except where a defect is named and fixed: on this face
 `--json` comes *after* the subcommand (`bosun free --json` — the parser never sees these
 commands), and since D5 a flag there is never mistaken for the positional filter.
@@ -13,6 +16,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
 
 from . import client as C
@@ -129,6 +133,96 @@ def cmd_stats(a):
     return 0
 
 
+# ------------------------------------------------------------- the two halves
+# The rules that say which record is a human and which is the harness. They are here, and not
+# beside `grep` in `rollout.py`, because the manifest for this feature named this file and
+# `tests/test_last.py` only; the commit message says so, and moving them is the follow-up.
+_BLOCK = re.compile(r"<([A-Za-z_][\w.:-]*)((?:\s[^<>]*)?)>.*?</\1\s*>", re.S)
+_FLOOR = re.compile(r"^#\s*AGENTS\.md instructions\b")
+_WARNING = re.compile(r"^(?:Context is low|A message arrived mid-turn)\b")
+
+
+def _blocks_only(text):
+    """True when the text is nothing but `<tag>…</tag>` blocks — the shape of injected context.
+
+    A message made only of blocks carries keys, not a question; a message that *starts* with prose
+    is a human even if a block was appended to it (measured 16.12: 0 of 252 human-shaped messages
+    in the 40 newest rollouts end with one, and 21 records in those files are blocks alone).
+    """
+    s = text.strip()
+    if not s.startswith("<"):
+        return False
+    pos = 0
+    while True:
+        while pos < len(s) and s[pos].isspace():
+            pos += 1
+        if pos >= len(s):
+            return True
+        m = _BLOCK.match(s, pos)
+        if not m:
+            return False
+        pos = m.end()
+
+
+def _injected(text):
+    """A `role=user` record the harness wrote. Measured 16.12 over the 40 newest rollouts: the
+    `AGENTS.md` floor, bare `<environment_context>`, `<turn_aborted>`, `<hook_prompt …>` and the
+    world-state `additional_context` keys all arrive as `role=user` records, and after a manual
+    `/compact` the low-context warning is what a naive "newest user message" answers with.
+    `role=developer` is excluded by the caller and needs no rule here."""
+    s = text.strip()
+    return (not s or bool(_FLOOR.match(s)) or bool(_WARNING.match(s)) or _blocks_only(s))
+
+
+def last_text(path, role):
+    """Newest message of one role, or None. Roles follow `turn_index`: `role=user` is the human,
+    `role` absent-or-`assistant` is the agent, and only `payload.type == "message"` counts — so
+    reasoning, tool output and the `item_completed` echo of both are out by construction
+    (docs/PROTOCOL.md#two-vocabularies-one-file)."""
+    found = ""
+    for _, d in R.iter_records(path):
+        pl = d.get("payload") or {}
+        if pl.get("type") != "message":
+            continue
+        r = pl.get("role")
+        if role == "agent":
+            if r in (None, "assistant"):
+                found = R.text_of(pl)
+        elif r == "user":
+            t = R.text_of(pl)
+            if not _injected(t):
+                found = t
+    return found or None
+
+
+def _end_cap(text, n):
+    """The LAST `n` bytes of `text`; the oldest end is cut, never the newest.
+
+    Bytes, not characters, because that is what the budget says and what the caller pays. A cut
+    that lands inside a multi-byte character drops the fragment rather than print half a glyph.
+    """
+    raw = text.encode("utf-8")
+    if n is None or n <= 0 or len(raw) <= n:
+        return text
+    return raw[-n:].decode("utf-8", "ignore")
+
+
+def cmd_last(a):
+    path = R.rollout_path(a.thread)
+    text = last_text(path, a.role)
+    if text is None:
+        P.die("no %s message in thread %s" % (a.role, R.thread_id_of(path)), P.EXIT_NOMATCH)
+    body = _end_cap(text, a.bytes)
+    shown, total = len(body.encode("utf-8")), len(text.encode("utf-8"))
+    if a.json:                       # HACKING.md: `--json` on everything, one value, no decoration
+        print(_json({"thread": R.thread_id_of(path), "role": a.role, "shown": shown,
+                     "total": total, "text": body}))
+        return 0
+    print("%s  %d of %d bytes" % (R.thread_id_of(path), shown, total))
+    print(body)
+    return 0
+
+
 # ------------------------------------------------------------------ live face
 async def _live(cmd, args, server=None):
     """One connection, one command. Rendering here so the transport stays print-free.
@@ -230,6 +324,14 @@ def build_parser():
     p.add_argument("--bytes", type=int, default=900)
     p.add_argument("--json-file", metavar="PATH")
     p.set_defaults(fn=cmd_tail)
+    for name, role in (("last-user", "user"), ("last-agent", "agent")):
+        p = sub.add_parser(name, help="the newest %s message, end-capped" %
+                           ("human" if role == "user" else "answer"))
+        p.add_argument("thread")
+        p.add_argument("--bytes", type=int, default=P.DEFAULT_MAX_BYTES,
+                       help="cap, counted from the END so the newest text survives (default %d)"
+                            % P.DEFAULT_MAX_BYTES)
+        p.set_defaults(fn=cmd_last, role=role)
     p = sub.add_parser("stats"); p.add_argument("thread"); p.set_defaults(fn=cmd_stats)
     return ap
 
