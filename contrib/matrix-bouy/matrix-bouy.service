@@ -1,0 +1,17 @@
+[Unit]
+Description=Forward one Matrix room to the live Codex thread
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+EnvironmentFile=%h/.config/matrix-bouy/bridge.env
+WorkingDirectory=%h/.local/share/matrix-bouy
+ExecStart=/usr/bin/python3 -u %h/.local/share/matrix-bouy/bridge.py
+Restart=always
+RestartSec=10
+TimeoutStopSec=10
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
