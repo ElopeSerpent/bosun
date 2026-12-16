@@ -2,5 +2,5 @@
 # bosun — entry point only. The code is the `bosun` package next to this file:
 #   protocol (names/paths/codes) · rollout (files) · client (JSON-RPC) · cli (flags/printing)
 # Surfaces and exit codes: docs/PROTOCOL.md.
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+root=$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd -P)
 PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}" exec "${BOSUN_PYTHON:-python3}" -m bosun "$@"
