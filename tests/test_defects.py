@@ -289,10 +289,16 @@ def no_websockets():
 
 
 def test_d6_reexec_guard_stops_the_loop(monkeypatch):
-    """COMPANION_REEXEC=1 means "we already re-exec'd once", so the second pass names the
-    interpreter and leaves instead of exec'ing forever (v0 had no such guard)."""
+    """BOSUN_REEXEC=1 means "we already re-exec'd once", so the second pass names the interpreter
+    and leaves instead of exec'ing forever (v0 had no such guard).
+
+    It said `COMPANION_REEXEC` — a stale name from the rename — so the guard never fired and this
+    test `execv`'d the *pytest process* over into `bosun live` against :4500: the suite stopped
+    printing, exited 0 with 33 of its 72 tests run, and made a live call on the room's own runtime
+    (measured 16.12: `pytest -s ...::test_d6_reexec_guard_stops_the_loop` printed
+    `BUSY: loaded 1, live 1` and rc 0, and every later file silently went unrun)."""
     from bosun import cli as _c
-    monkeypatch.setenv("COMPANION_REEXEC", "1")
+    monkeypatch.setenv("BOSUN_REEXEC", "1")
     with no_websockets(), pytest.raises(SystemExit) as e:
         _c._reexec_for_websockets(["live"])
     assert e.value.code == 1
@@ -301,7 +307,7 @@ def test_d6_reexec_guard_stops_the_loop(monkeypatch):
 def test_d6_no_venv_is_named_not_executed(monkeypatch):
     from bosun import cli as _c
     import os as _os
-    monkeypatch.delenv("COMPANION_REEXEC", raising=False)
+    monkeypatch.delenv("BOSUN_REEXEC", raising=False)
     monkeypatch.setattr(_os.path, "exists", lambda p: False)
     with no_websockets(), pytest.raises(SystemExit) as e:
         _c._reexec_for_websockets(["live"])
