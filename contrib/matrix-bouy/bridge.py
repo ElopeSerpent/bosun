@@ -13,7 +13,7 @@ root = Path(__file__).resolve().parent
 env = os.environ
 room, own = env["MATRIX_ROOM"], env["MATRIX_SELF"]
 allowed = {s.strip() for s in env["MATRIX_SENDERS"].split(",")}
-target = env.get("BOUY_THREAD", "live")
+target = env.get("BOUY_THREAD", "assistant")
 dry = env.get("DRY_RUN", "1") != "0"
 if not room.startswith("!") or not own.startswith("@") or not target or target.startswith("-"):
     raise SystemExit("Check MATRIX_ROOM, MATRIX_SELF and BOUY_THREAD")

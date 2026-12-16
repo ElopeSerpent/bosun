@@ -23,7 +23,7 @@ from . import client as C
 from . import protocol as P
 from . import rollout as R
 
-LIVE = {"live", "free", "send", "revert"}
+LIVE = {"live", "free", "send", "revert", "compact"}
 
 # `--help` prints this line, so it is part of the CLI contract v0 shipped with; the module
 # docstring is for readers of the source, not for argparse.
@@ -257,6 +257,27 @@ async def _live(cmd, args, server=None):
 
         if cmd == "revert":
             print(_json(await srv.revert(args[0], args[1])))
+            return 0
+
+        if cmd == "compact":
+            # Accepts a thread NAME as well as an id (`compact assistant`): the loop types
+            # names, and one id-keyed call would force a lookup by hand every time.
+            tid = args[0]
+            if len(tid) != 36:
+                ids = await srv.loaded()          # await inside a genexp makes it an ASYNC
+                for t in ids:                     # generator, and next() cannot drive that
+                    if ((await srv.status(t))[0] or {}).get("name", "").lower() == tid.lower():
+                        tid = t
+                        break
+                if not tid:
+                    P.die("no loaded thread named %s" % tid, P.EXIT_NOMATCH)
+            # Refuse an ACTIVE thread: compaction belongs at the end of a turn, not into a
+            # running generation (the same instant prompt-intent protects). Exit 2 = refused.
+            _t, st = await srv.status(tid)
+            if st == P.STATUS_ACTIVE:
+                print("refused: thread %s is active" % args[0])
+                return P.EXIT_NOMATCH
+            print(_json(await srv.request("thread/compact/start", {"threadId": tid})))
             return 0
 
         P.die("live command not implemented: %s" % cmd, P.EXIT_ERROR)
