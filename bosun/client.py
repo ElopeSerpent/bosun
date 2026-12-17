@@ -94,7 +94,14 @@ class AppServer:
         return t, (t.get("status") or {}).get("type") or "?"
 
     async def start_turn(self, thread_id, text):
-        return await self.request(P.M_TURN_START, {"threadId": thread_id, "input": text})
+        # `input` is a sequence of UserInput (schema 177). A bare string was never wrong on the
+        # wire so much as never exercised: the live face is hermetic-by-design (`make check` opens
+        # no socket), the fake server echoed the code's own shape, and `make live-check` - the
+        # target that would have caught it - has no test client configured and has never run.
+        # First real call, 17.12: "invalid type: string, expected a sequence".
+        return await self.request(P.M_TURN_START, {
+            "threadId": thread_id,
+            "input": [{"type": "text", "text": text}]})
 
     async def revert(self, thread_id, before_turn_id):
         return await self.request(P.M_THREAD_REVERT,
