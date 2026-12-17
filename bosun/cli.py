@@ -252,7 +252,17 @@ async def _live(cmd, args, server=None):
             return 1 if (cmd == "free" and live) else 0
 
         if cmd == "send":
-            print(_json(await srv.start_turn(args[0], args[1])))
+            # Same name resolution as `compact` (16.12): senders type names, not uuids.
+            tid = args[0]
+            if len(tid) != 36:
+                ids = await srv.loaded()
+                for t in ids:
+                    if ((await srv.status(t))[0] or {}).get("name", "").lower() == tid.lower():
+                        tid = t
+                        break
+                else:
+                    P.die("no loaded thread named %s" % args[0], P.EXIT_NOMATCH)
+            print(_json(await srv.start_turn(tid, args[1])))
             return 0
 
         if cmd == "revert":
