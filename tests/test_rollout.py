@@ -75,7 +75,7 @@ def test_stats_counts_requests_tools_and_the_request_series():
 def test_grep_hits_message_records_only_and_reports_the_ordinal():
     """`payload.type == "message"` only: the fixture holds 67 `item_completed` events with
     the same text, and a grep that walked them would report dozens of hits for one message."""
-    files = R.grep_files(root=FIXTURES)
+    files = R.grep_files(root=FIXTURES, days=0)
     total, hits = R.grep("Decoder", files=files)
     assert total == 1 and hits[0]["ordinal"] == 8 and hits[0]["role"] == "user"
     total, hits = R.grep("instructions", role="developer", files=files)
@@ -84,7 +84,7 @@ def test_grep_hits_message_records_only_and_reports_the_ordinal():
 
 
 def test_snippets_are_capped_and_never_wrap():
-    _, hits = R.grep(".", files=R.grep_files(root=FIXTURES), max_hits=99, snippet=40)
+    _, hits = R.grep(".", files=R.grep_files(root=FIXTURES, days=0), max_hits=99, snippet=40)
     assert hits and all(len(h["snippet"]) <= 40 for h in hits)
 
 

@@ -176,14 +176,14 @@ def test_d3_session_date_comes_from_the_name_not_the_mtime(tmp_path):
 def test_d4_a_hit_carries_the_thread_id():
     """One tool, one name for a thread. `threads` and `stats` already reported the 36-char id; grep
     reported the filename minus `rollout-` chopped at 46, so the same file had two identities."""
-    _, hits = R.grep("instructions", role="developer", files=R.grep_files(root=FIXTURES))
+    _, hits = R.grep("instructions", role="developer", files=R.grep_files(root=FIXTURES, days=0))
     assert hits[0]["thread"] == THREAD
 
 
 def test_d4_what_grep_reports_is_what_the_other_commands_take():
     """The shape is not the point; the hand-off is. Read a hit, pass it to `rollout_path`, get the
     file back — that is the caller that made this a defect rather than a cosmetic complaint."""
-    _, hits = R.grep("instructions", role="developer", files=R.grep_files(root=FIXTURES))
+    _, hits = R.grep("instructions", role="developer", files=R.grep_files(root=FIXTURES, days=0))
     want = sorted(FIXTURES.glob("2026/*/*/*.jsonl"))[0]
     assert os.path.abspath(R.rollout_path(hits[0]["thread"], root=FIXTURES)) == os.path.abspath(want)
 

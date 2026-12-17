@@ -110,7 +110,8 @@ def test_revert_and_start_turn_send_the_schema_params():
     asyncio.run(s.revert("t9", "turn7"))
     asyncio.run(s.start_turn("t9", "hello"))
     assert sock.sent[0]["params"] == {"threadId": "t9", "beforeTurnId": "turn7"}
-    assert sock.sent[1]["params"] == {"threadId": "t9", "input": "hello"}
+    assert sock.sent[1]["params"] == {"threadId": "t9",
+                                          "input": [{"type": "text", "text": "hello"}]}
 
 
 def test_importing_the_client_needs_no_websockets():
