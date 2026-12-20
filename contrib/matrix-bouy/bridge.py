@@ -1,31 +1,89 @@
 #!/usr/bin/env python3
-"""Receive Matrix room messages and pass them to bouy over stdin."""
+"""Receive Matrix room messages and pass them to bouy over stdin.
+
+Who wakes me (Andre, 20.12): MATRIX_ROOM is the room this bridge watched before and keeps
+its old behaviour — every message from an allowed sender. MATRIX_ROOMS names further rooms;
+in those a message wakes me only when it mentions me, unless the room turns out to be a DM
+(two members), because "or if you receive a DM" was part of the ask. MATRIX_ALWAYS_ROOMS
+lists rooms that stay mention-free. MATRIX_SENDERS remains the list of people allowed to
+wake me: @andre and @johannes for now, and @sebastian when he starts in January.
+"""
 import json
 import os
-from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import threading
 import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
 
 os.umask(0o077)
 root = Path(__file__).resolve().parent
 env = os.environ
-room, own = env["MATRIX_ROOM"], env["MATRIX_SELF"]
+legacy = env.get("MATRIX_ROOM", "").strip()
+rooms = {s.strip() for s in env.get("MATRIX_ROOMS", "").split(",") if s.strip()}
+always = {s.strip() for s in env.get("MATRIX_ALWAYS_ROOMS", "").split(",") if s.strip()}
+if legacy:
+    rooms.add(legacy)
+    always.add(legacy)
+own = env["MATRIX_SELF"]
 allowed = {s.strip() for s in env["MATRIX_SENDERS"].split(",")}
 target = env.get("BOUY_THREAD", "assistant")
 dry = env.get("DRY_RUN", "1") != "0"
-if not room.startswith("!") or not own.startswith("@") or not target or target.startswith("-"):
-    raise SystemExit("Check MATRIX_ROOM, MATRIX_SELF and BOUY_THREAD")
+mention_required = env.get("MATRIX_MENTION_REQUIRED", "1") != "0"
+homeserver = env.get("MATRIX_HOMESERVER", "https://matrix.serpentina.net")
+if not rooms or not all(r.startswith("!") for r in rooms | always):
+    raise SystemExit("Check MATRIX_ROOM and MATRIX_ROOMS: every room id starts with !")
+if not own.startswith("@") or not target or target.startswith("-"):
+    raise SystemExit("Check MATRIX_SELF and BOUY_THREAD")
 listen = [env["MATRIX_BIN"], "--credentials", str(root / "credentials.json"),
           "--store", str(root / "store"), "--output", "json", "--listen", "forever"]
 send = [env["BOUY_PYTHON"], env["BOUY_SCRIPT"], "send-message", target, "-"]
 dbfile = root / "queue.sqlite"
 ready = threading.Event()
+_dm_cache = {}
+
+
+def mentioned(content, own_id):
+    """A mention: our mxid in m.mentions.user_ids, in any text field, or as @localpart."""
+    meta = content.get("m.mentions")
+    if isinstance(meta, dict):
+        user_ids = meta.get("user_ids")
+        if isinstance(user_ids, list) and own_id in user_ids:
+            return True
+    local = own_id.split(":", 1)[0].lstrip("@")
+    for key in ("body", "formatted_body", "caption"):
+        text = content.get(key)
+        if isinstance(text, str):
+            if own_id in text:
+                return True
+            if re.search(r"@" + re.escape(local) + r"\b", text):
+                return True
+    return False
+
+
+def is_dm(room_id):
+    """Two members means a DM. One lookup per room, fail closed to 'unknown'."""
+    if room_id in _dm_cache:
+        return _dm_cache[room_id]
+    kind = "unknown"
+    try:
+        token = json.loads((root / "credentials.json").read_text()).get("access_token")
+        url = homeserver + "/_matrix/client/v3/rooms/" + urllib.parse.quote(room_id, safe="") + "/joined_members"
+        request = urllib.request.Request(url, headers={"Authorization": "Bearer " + token})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            members = json.loads(response.read()).get("joined", {})
+        kind = "dm" if len(members) == 2 else "group"
+    except (OSError, ValueError, KeyError, TypeError):
+        kind = "unknown"
+    _dm_cache[room_id] = kind
+    return kind
 
 
 def parse(event):
-    if not isinstance(event, dict) or event.get("room_id") != room:
+    if not isinstance(event, dict) or event.get("room_id") not in rooms:
         return
     sender, eid = event.get("sender"), event.get("event_id")
     if not isinstance(sender, str) or not sender.startswith("@") or sender == own:
@@ -46,7 +104,16 @@ def parse(event):
     kind, body = content.get("msgtype"), content.get("body")
     if not isinstance(kind, str) or not isinstance(body, str) or not body.strip():
         return
-    return dict(room_id=room, sender=sender, event_id=eid, msgtype=kind, body=body)
+    room = event["room_id"]
+    trigger = "always"
+    if room not in always and mention_required:
+        if is_dm(room) == "dm":
+            trigger = "dm"
+        elif mentioned(content, own):
+            trigger = "mention"
+        else:
+            return
+    return dict(room_id=room, sender=sender, event_id=eid, msgtype=kind, body=body, trigger=trigger)
 
 
 def deliver():

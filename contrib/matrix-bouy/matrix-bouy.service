@@ -1,5 +1,5 @@
 [Unit]
-Description=Forward one Matrix room to the live Codex thread
+Description=Forward Matrix mentions and DMs from authorized users to the live Codex thread.
 StartLimitIntervalSec=0
 
 [Service]
