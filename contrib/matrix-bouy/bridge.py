@@ -34,8 +34,12 @@ target = env.get("BOUY_THREAD", "assistant")
 dry = env.get("DRY_RUN", "1") != "0"
 mention_required = env.get("MATRIX_MENTION_REQUIRED", "1") != "0"
 homeserver = env.get("MATRIX_HOMESERVER", "https://matrix.serpentina.net")
-if not rooms or not all(r.startswith("!") for r in rooms | always):
-    raise SystemExit("Check MATRIX_ROOM and MATRIX_ROOMS: every room id starts with !")
+_ROOM_ID = re.compile(r"![A-Za-z0-9_./:+-]+")
+_bad = sorted(r for r in rooms | always if not _ROOM_ID.fullmatch(r))
+if not rooms or _bad:
+    # A poisoned value (an inline comment, a stray quote) used to pass a startswith("!") check
+    # and silently mean "watch nothing". Fail at startup instead, naming the offender.
+    raise SystemExit("Check MATRIX_ROOM and MATRIX_ROOMS; unusable room id(s): %s" % ", ".join(_bad))
 if not own.startswith("@") or not target or target.startswith("-"):
     raise SystemExit("Check MATRIX_SELF and BOUY_THREAD")
 listen = [env["MATRIX_BIN"], "--credentials", str(root / "credentials.json"),
@@ -170,7 +174,8 @@ if __name__ == "__main__":
         db.execute("CREATE TABLE IF NOT EXISTS events "
                    "(id TEXT PRIMARY KEY, payload TEXT, delivered REAL)")
         db.execute("CREATE INDEX IF NOT EXISTS delivered_idx ON events(delivered)")
-    print("Starting Matrix listener", "(dry run)" if dry else "(delivery enabled)", flush=True)
+    print("Starting Matrix listener", "(dry run)" if dry else "(delivery enabled)",
+          "| rooms:", len(rooms), "| mention-free:", sorted(always) or "-", flush=True)
     child_env = {k: v for k, v in env.items() if not k.startswith("BOUY_")}
     with subprocess.Popen(listen, stdout=subprocess.PIPE, env=child_env) as proc:
         try:
