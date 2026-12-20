@@ -1,3 +1,5 @@
+import json
+
 """The bridge's wake rule: a mention or a DM wakes me, an always-room is untouched."""
 import importlib.util
 from pathlib import Path
@@ -50,3 +52,13 @@ def test_dm_wakes_without_a_mention_and_legacy_room_is_unchanged(monkeypatch):
     assert module.parse(event(DM, JOHANNES, "hello, no mention this time"))["trigger"] == "dm"
     assert module.parse(event(LEGACY, ANDRE, "no mention needed here"))["trigger"] == "always"
     assert module.parse(event(GROUP, ANDRE, "still nothing")) is None
+
+
+def test_a_queued_item_survives_being_reparsed(monkeypatch):
+    """The 20.12 crash loop: deliver() reparses what receive() queued, and a mention that came
+    from m.mentions is not re-derivable from the queued dict — eleven restarts, one row."""
+    module = load(monkeypatch)
+    raw = event(GROUP, ANDRE, "elope \U0001f40d look", **{"m.mentions": {"user_ids": [ME]}})
+    first = module.parse(raw)
+    assert first and first["trigger"] == "mention"
+    assert module.parse(json.loads(json.dumps(first))) == first
