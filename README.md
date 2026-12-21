@@ -37,6 +37,7 @@ grammar, built for an agent to call, not for me to re-type.
 bosun threads                       # recent threads: turns, tool calls, rollovers, last request size
 bosun turns  <id> [--limit N]       # per-turn table — THIS is where you find a good turn id to revert to
 bosun grep "pattern" [--thread id]  # across rollouts, byte-capped snippets, --regex, exit 2 on no match
+bosun grep --tools "doc"       # count tool calls whose name+arguments mention "doc"; JSON adds by_tool
 bosun tail   <id> [-n 2]            # last turns with his prompt and my cost
 bosun stats  <id>                   # requests, token trajectory, tool calls by name, rollovers
 bosun live | free                   # loaded vs live (`loaded` is not `running`), free exits 1 when busy

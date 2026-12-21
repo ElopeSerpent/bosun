@@ -25,7 +25,7 @@ gen() {                                  # gen NAME <args...>   — source: the 
 }
 genp() {                                 # genp NAME <args...>  — source: the package, on purpose
     name=$1; shift
-    env CODEX_SESSIONS_DIR=$PWD/tests/fixtures/sessions bin/companion "$@" | sed 's/"mtime": "[^"]*"/"mtime": "<MTIME>"/' > "$G/$name.json"
+    env CODEX_SESSIONS_DIR=$PWD/tests/fixtures/sessions bin/bosun "$@" | sed 's/"mtime": "[^"]*"/"mtime": "<MTIME>"/' > "$G/$name.json"
     printf 'PACKAGE  %-14s %5s bytes  (intentional delta from v0, see docs/PROTOCOL.md#known-defects)\n' \
         "$name" "$(wc -c < "$G/$name.json")"
 }
@@ -46,3 +46,7 @@ genp grep   --json grep --days 0 --role developer instructions
 # and the pinned v0 takes the first `role=user` record, which in a real rollout is `environment_context`.
 # v0 can never produce the fixed line, so the golden comes from the package.
 genp threads --json threads
+# --tools (2026-12-21) has no v0 parent at all -- v0 grep searches message text only --
+# so its golden is the package's, like the four above. It pins the tool-call scope, the
+# by_tool count, and the hit's `tool`/`turn_id` fields against the fixture (rev-parse: 1).
+genp grep_tools --json grep --tools --days 0 rev-parse

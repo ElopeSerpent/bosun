@@ -272,11 +272,18 @@ def grep_files(thread=None, days=5, root=None, today=None):
     return [p for p in files if first <= session_date(p) <= ref]
 
 
-def grep(pattern, regex=False, role=None, files=None, max_hits=25, snippet=160):
-    """Message text only (`response_item`/`payload.type == "message"`), not `item_completed`
-    AgentMessage/UserMessage -- see docs/PROTOCOL.md#two-vocabularies-one-file."""
+def grep(pattern, regex=False, role=None, files=None, max_hits=25, snippet=160, tools=False):
+    """Message text by default (`response_item`/`payload.type == "message"`), not `item_completed`
+    AgentMessage/UserMessage -- see docs/PROTOCOL.md#two-vocabularies-one-file.
+
+    With `tools=True` the search moves to tool-call records (`payload.type in TOOL_CALL_ITEMS`),
+    matched against `name + " " + arguments` -- the command text, where file paths and documents
+    are actually named -- and every match is counted into `by_tool`, so a caller can ask "how many
+    tool calls ever touched X" (the statistic `stats` gives for one thread) from one scan. Returns
+    `(total, hits, by_tool)`; `by_tool` is `{}` in message mode. Hit key order is load-bearing:
+    the message-mode golden is a byte comparison, so `role` keeps its old slot."""
     pat = re.compile(pattern if regex else re.escape(pattern), re.I)
-    hits, total = [], 0
+    hits, total, by_tool = [], 0, {}
     for p in files or []:
         # D4 (fixed 2026-12-12): this used to be the filename minus `rollout-`, chopped at 46 —
         # a name, not an id, and a different answer from the one `threads` and `stats` give for
@@ -284,22 +291,38 @@ def grep(pattern, regex=False, role=None, files=None, max_hits=25, snippet=160):
         tid = thread_id_of(p)
         for ordinal, d in iter_records(p):
             pl = d.get("payload") or {}
-            if pl.get("type") != "message":
-                continue
-            r = role_of(pl)
-            if role and role != r:
-                continue
-            txt = text_of(pl)
-            m = pat.search(txt)
+            if tools:
+                if pl.get("type") not in P.TOOL_CALL_ITEMS:
+                    continue
+                name = pl.get("name") or "custom"
+                args = pl.get("arguments")
+                if args is None:
+                    args = pl.get("input")
+                if not isinstance(args, str):
+                    args = json.dumps(args) if args is not None else ""
+                blob = name + " " + args
+                turn = ((pl.get("internal_chat_message_metadata_passthrough") or {}).get("turn_id")
+                        or pl.get("turn_id"))
+            else:
+                if pl.get("type") != "message":
+                    continue
+                r = role_of(pl)
+                if role and role != r:
+                    continue
+                name, blob, turn = r, text_of(pl), pl.get("turn_id")
+            m = pat.search(blob)
             if not m:
                 continue
             total += 1
+            if tools:
+                by_tool[name] = by_tool.get(name, 0) + 1
             if len(hits) < max_hits:
                 s = max(0, m.start() - 40)
-                hits.append({"thread": tid, "ordinal": ordinal, "turn_id": pl.get("turn_id"),
-                             "role": r, "at": d.get("timestamp", "")[11:16],
-                             "snippet": P.cap(txt[s:], snippet)})
-    return total, hits
+                who = "tool" if tools else "role"
+                hits.append({"thread": tid, "ordinal": ordinal, "turn_id": turn,
+                             who: name, "at": d.get("timestamp", "")[11:16],
+                             "snippet": P.cap(blob[s:], snippet)})
+    return total, hits, by_tool
 
 
 def stats(tid, path=None):

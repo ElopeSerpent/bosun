@@ -81,16 +81,20 @@ def cmd_turns(a):
 
 
 def cmd_grep(a):
-    total, hits = R.grep(a.pattern, regex=a.regex, role=a.role,
-                         files=R.grep_files(thread=a.thread, days=a.days),
-                         max_hits=a.max_hits, snippet=a.snippet)
+    total, hits, by_tool = R.grep(a.pattern, regex=a.regex, role=a.role,
+                                  files=R.grep_files(thread=a.thread, days=a.days),
+                                  max_hits=a.max_hits, snippet=a.snippet, tools=a.tools)
     if a.json:
-        print(_json({"matches": total, "hits": hits}))
+        out = {"matches": total, "hits": hits}
+        if a.tools:
+            out["by_tool"] = by_tool
+        print(_json(out))
     else:
         for h in hits:
             print("%s %-16s #%-7s %-9s %s" % (h["at"], h["thread"][:16], h["ordinal"],
-                                              h["role"], h["snippet"]))
-        print("-- %d match(es)%s" % (total, "" if total <= len(hits) else ", %d shown" % len(hits)))
+                                              h.get("role") or h.get("tool"), h["snippet"]))
+        print("-- %d match(es)%s%s" % (total, "" if total <= len(hits) else ", %d shown" % len(hits),
+                                       "" if not a.tools else "  by_tool=%s" % by_tool))
     return 0 if total else 2
 
 
@@ -350,7 +354,11 @@ def build_parser():
     p = sub.add_parser("grep"); p.add_argument("pattern"); p.add_argument("--thread")
     p.add_argument("--role"); p.add_argument("--regex", action="store_true")
     p.add_argument("--days", type=int, default=5); p.add_argument("--max-hits", type=int, default=25)
-    p.add_argument("--snippet", type=int, default=160); p.set_defaults(fn=cmd_grep)
+    p.add_argument("--snippet", type=int, default=160)
+    p.add_argument("--tools", action="store_true",
+                   help="search tool-call records (name + arguments) instead of message text; "
+                        "the JSON then carries by_tool, a count of every match per tool name")
+    p.set_defaults(fn=cmd_grep)
     p = sub.add_parser("tail"); p.add_argument("thread"); p.add_argument("-n", type=int, default=2)
     p.add_argument("--bytes", type=int, default=900)
     p.add_argument("--json-file", metavar="PATH")

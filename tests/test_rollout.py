@@ -76,15 +76,35 @@ def test_grep_hits_message_records_only_and_reports_the_ordinal():
     """`payload.type == "message"` only: the fixture holds 67 `item_completed` events with
     the same text, and a grep that walked them would report dozens of hits for one message."""
     files = R.grep_files(root=FIXTURES, days=0)
-    total, hits = R.grep("Decoder", files=files)
+    total, hits, _by = R.grep("Decoder", files=files)
     assert total == 1 and hits[0]["ordinal"] == 8 and hits[0]["role"] == "user"
-    total, hits = R.grep("instructions", role="developer", files=files)
+    total, hits, _by = R.grep("instructions", role="developer", files=files)
     assert total == 1 and hits[0]["ordinal"] == 2
     assert R.grep("instructions", role="user", files=files)[0] == 0     # role filter bites
 
 
+def test_grep_tools_scopes_to_tool_calls_and_counts():
+    """`--tools` searches tool-call `name + arguments` (not message text) and counts every match
+    into `by_tool`. Numbers read off the fixture with jq/python -c before being written down
+    (docs/RELEASE-BAR.md #3): 30 function_call|exec_command; 'workspace' in arguments 13, the name
+    'exec_command' 30, 'rev-parse' 1 (ordinal 14), a miss 0. Message mode returns by_tool == {}."""
+    files = R.grep_files(root=FIXTURES, days=0)
+    total, hits, by_tool = R.grep("workspace", files=files, tools=True)
+    assert total == 13 and by_tool == {"exec_command": 13} and len(hits) == 13
+    assert all(h["tool"] == "exec_command" and "role" not in h for h in hits)
+    assert all(h["turn_id"] == TURN_1 for h in hits)
+    total, _, by_tool = R.grep("exec_command", files=files, tools=True)   # matches the NAME
+    assert total == 30 and by_tool == {"exec_command": 30}
+    total, hits, by_tool = R.grep("rev-parse", files=files, tools=True)
+    assert total == 1 and by_tool == {"exec_command": 1} and hits[0]["ordinal"] == 14
+    total, hits, by_tool = R.grep("nomatch_zzzq", files=files, tools=True)
+    assert total == 0 and by_tool == {} and hits == []
+    mt, mh, mb = R.grep("instructions", role="developer", files=files)    # message mode unchanged
+    assert mb == {} and mt == 1 and mh[0]["role"] == "developer"
+
+
 def test_snippets_are_capped_and_never_wrap():
-    _, hits = R.grep(".", files=R.grep_files(root=FIXTURES, days=0), max_hits=99, snippet=40)
+    _, hits, _by = R.grep(".", files=R.grep_files(root=FIXTURES, days=0), max_hits=99, snippet=40)
     assert hits and all(len(h["snippet"]) <= 40 for h in hits)
 
 

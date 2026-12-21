@@ -78,3 +78,11 @@ def test_one_json_shape_for_every_command():
                  ["--json", "turns", THREAD], ["--json", "grep", "Decoder"]):
         out = cli(*args).stdout.strip()
         assert "\n" not in out, "%s prints multi-line JSON" % " ".join(args)
+
+
+def test_grep_tools_matches_golden():
+    # --tools has no v0 parent (v0 grep searches message text only), so its golden is the package's,
+    # like stats/tail/grep/threads. It pins the tool-call scope, by_tool, and the hit's tool/turn_id.
+    p = cli("--json", "grep", "--tools", "--days", "0", "rev-parse")
+    assert p.returncode == 0
+    assert p.stdout.strip() == golden("grep_tools")

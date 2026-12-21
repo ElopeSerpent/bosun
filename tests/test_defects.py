@@ -176,14 +176,14 @@ def test_d3_session_date_comes_from_the_name_not_the_mtime(tmp_path):
 def test_d4_a_hit_carries_the_thread_id():
     """One tool, one name for a thread. `threads` and `stats` already reported the 36-char id; grep
     reported the filename minus `rollout-` chopped at 46, so the same file had two identities."""
-    _, hits = R.grep("instructions", role="developer", files=R.grep_files(root=FIXTURES, days=0))
+    _, hits, _by = R.grep("instructions", role="developer", files=R.grep_files(root=FIXTURES, days=0))
     assert hits[0]["thread"] == THREAD
 
 
 def test_d4_what_grep_reports_is_what_the_other_commands_take():
     """The shape is not the point; the hand-off is. Read a hit, pass it to `rollout_path`, get the
     file back — that is the caller that made this a defect rather than a cosmetic complaint."""
-    _, hits = R.grep("instructions", role="developer", files=R.grep_files(root=FIXTURES, days=0))
+    _, hits, _by = R.grep("instructions", role="developer", files=R.grep_files(root=FIXTURES, days=0))
     want = sorted(FIXTURES.glob("2026/*/*/*.jsonl"))[0]
     assert os.path.abspath(R.rollout_path(hits[0]["thread"], root=FIXTURES)) == os.path.abspath(want)
 
@@ -346,7 +346,7 @@ def d8_hits(root, pattern, snippet):
 def test_d8_a_cut_snippet_is_marked(long_message):
     """v0 sliced the text to `snippet` **before** `cap()` saw it, so the marker could not fire and a
     502-char message read exactly like a 40-char one. `cap()` gets the tail now."""
-    _, hits = R.grep("needle", files=R.grep_files(root=long_message, days=0), snippet=40)
+    _, hits, _by = R.grep("needle", files=R.grep_files(root=long_message, days=0), snippet=40)
     assert len(hits) == 1
     assert len(hits[0]["snippet"]) <= 40
     assert hits[0]["snippet"].endswith("…")

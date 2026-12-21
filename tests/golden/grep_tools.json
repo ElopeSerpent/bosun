@@ -1,0 +1,1 @@
+{"matches": 1, "hits": [{"thread": "01a2687a-caac-79d1-bdf6-4f742adc6271", "ordinal": 14, "turn_id": "01a2687a-cabe-7ea2-8bf9-e084e553fecc", "tool": "exec_command", "at": "04:20", "snippet": "exec_command {\"cmd\":\"id; pwd; git rev-parse --show-toplevel; git status --short; git rev-parse HEAD\"}"}], "by_tool": {"exec_command": 1}}
