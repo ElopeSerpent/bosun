@@ -35,6 +35,8 @@ Examples:
   bouy get-context my-thread --dump
   bouy set-context my-thread brief "Keep CLI flags." --dry-run
   bouy set-context my-thread handover --file HANDOVER.md --message "Continue."
+  bouy set-config history.include_last_user_turns 15
+  bouy get-config history.include_last_user_turns
 
 set-context starts a model turn when idle. Active turns require --message
 to steer. It merges the local rollout's recorded additionalContext keys.
@@ -49,6 +51,7 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -124,6 +127,13 @@ def args():
     command("rename", "thread", "name")
     command("drop", "thread", "marker").add_argument("--replace", action="store_true")
     command("delete-mark", "marker")
+    setcfg = command("set-config", "keypath", "value")
+    setcfg.description = ("Write one config key via config/value/write, mergeStrategy=replace always. "
+                          "Numbers and true/false are typed by regex; everything else is a string. "
+                          "Defaults to the user's config.toml (the RPC's own default).")
+    getcfg = command("get-config", "keypath")
+    getcfg.description = ("Read the effective config via config/read and print this key's current "
+                          "active value -- the symmetry check that a write is what is live.")
     for name in ("fork-at", "revert-to", "send-message"):
         sub = command(name, "thread" if name == "send-message" else "marker")
         if name == "revert-to":
@@ -460,6 +470,54 @@ def restore(c, a, tid, turn_ref, item_ref):
             c.message(tid, a.message or "Continue.", inject=not run)
 
 
+TYPED_INT = re.compile(r"^-?\d+$")
+TYPED_FLOAT = re.compile(r"^-?\d+\.\d+$")
+TYPED_BOOL = re.compile(r"^(?:true|false)$")
+
+
+def config_value(value):
+    """Type a CLI string for config/value/write, whose value is untyped JSON: integers and
+    floats as numbers, true/false as bools, everything else stays a string (Andre 21.12:
+    the regex decides, not the caller)."""
+    if TYPED_INT.fullmatch(value):
+        return int(value)
+    if TYPED_FLOAT.fullmatch(value):
+        return float(value)
+    if TYPED_BOOL.fullmatch(value):
+        return value == "true"
+    return value
+
+
+def config_key(config, keypath):
+    """Look a dotted keypath up in a config/read result: flat dotted keys first, then nested
+    tables, because either shape is a fair answer from the server."""
+    if isinstance(config, dict):
+        if keypath in config:
+            return config[keypath], True
+        node = config
+        for part in keypath.split("."):
+            if not isinstance(node, dict) or part not in node:
+                return None, False
+            node = node[part]
+        return node, True
+    return None, False
+
+
+def config_command(c, a):
+    check(a.keypath.strip(), "empty keypath")
+    if a.cmd == "set-config":
+        result = c.call("config/value/write", keyPath=a.keypath,
+                        value=config_value(a.value), mergeStrategy="replace")
+        print(json.dumps(result, ensure_ascii=False) if result else "ok")
+        return
+    result = c.call("config/read")
+    config = result.get("config", result) if isinstance(result, dict) else result
+    value, found = config_key(config, a.keypath)
+    if not found:
+        raise ValueError(f"key not found in the effective config: {a.keypath}")
+    print(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
+
+
 def main():
     os.umask(0o077)
     a = args()
@@ -482,6 +540,8 @@ def main():
             record = marker(a.marker)
             check(record["remote"] == a.remote, "marker belongs to another endpoint")
             return restore(c, a, record["thread_id"], record["turn_id"], record["item_id"])
+        if a.cmd in ("set-config", "get-config"):
+            return config_command(c, a)
         tid = c.resolve(a.thread)
         if a.cmd in ("get-context", "set-context"):
             return context_command(c, a, tid)
