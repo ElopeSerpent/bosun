@@ -12,6 +12,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import time
 
 from . import protocol as P
@@ -349,3 +350,64 @@ def stats(tid, path=None):
             "last_request_tokens": tokens[-1] if tokens else 0,
             "tool_calls": sum(tools.values()), "by_tool": tools,
             "span": [first_ts, last_ts]}
+
+
+def scan_errors(path):
+    """(lineno, record) for every JSONL record whose payload carries an `error`.
+
+    The shape that motivated this (a rollout from 21.12): event_msg / task_complete with
+    last_agent_message null and payload.error = {"message": "<nested JSON with code 400>",
+    "codex_error_info": ...} — a turn that died mid-flight, recorded, poisoning every
+    window that reads the file afterwards.
+    """
+    out = []
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for i, line in enumerate(fh, 1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            pl = rec.get("payload")
+            if isinstance(pl, dict) and "error" in pl:
+                out.append((i, rec))
+    return out
+
+
+def error_brief(rec):
+    """(timestamp, payload_type, code, message) for reporting; never raises."""
+    pl = rec.get("payload") or {}
+    err = pl.get("error") or {}
+    code, msg = "", ""
+    raw = err.get("message", "")
+    try:
+        inner = (json.loads(raw).get("error") or {})
+        code, msg = str(inner.get("code", "")), str(inner.get("message", ""))
+    except ValueError:
+        msg = str(raw)
+    return rec.get("timestamp", ""), pl.get("type", ""), code, msg[:120]
+
+
+def clean_errors(path):
+    """Back the file up, then remove the offending records from it. (backup, removed, kept)"""
+    bad = scan_errors(path)
+    total = sum(1 for _ in open(path, encoding="utf-8", errors="replace"))
+    if not bad:
+        return None, 0, total
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    backup = str(path) + ".bkp-" + stamp
+    shutil.copy2(path, backup)
+    badlines = {i for i, _ in bad}
+    kept = 0
+    tmp = str(path) + ".doctor-tmp"
+    with open(path, encoding="utf-8", errors="replace") as src, \
+         open(tmp, "w", encoding="utf-8") as dst:
+        for i, line in enumerate(src, 1):
+            if i in badlines:
+                continue
+            dst.write(line)
+            kept += 1
+    os.replace(tmp, path)
+    return backup, len(bad), kept

@@ -336,6 +336,30 @@ def _bool(text):
     raise argparse.ArgumentTypeError("expected true/false, got %r" % (text,))
 
 
+def cmd_doctor(a):
+    from . import rollout as R
+    path = a.rollout
+    if not os.path.isfile(path):
+        print("doctor: no such file: %s" % path, file=sys.stderr)
+        return 2
+    bad = R.scan_errors(path)
+    if not bad:
+        print("doctor: %s: no error records" % path)
+        return 0
+    for i, rec in bad:
+        ts, ptype, code, msg = R.error_brief(rec)
+        print("doctor: line %d ts=%s payload=%s code=%s msg=%s" % (i, ts, ptype, code, msg))
+    if a.dry_run:
+        print("doctor: %d offending record(s), file untouched (--dry-run)" % len(bad))
+        return 0
+    backup, removed, kept = R.clean_errors(path)
+    print("doctor: backed up to %s; removed %d record(s); %d line(s) remain"
+          % (backup, removed, kept))
+    print("doctor: bounce the runtime before a cleaned rollout is re-read")
+    return 0
+
+
+
 def build_parser():
     ap = argparse.ArgumentParser(prog="bosun", description=DESCRIPTION)
     ap.add_argument("--json", action="store_true")
@@ -372,6 +396,7 @@ def build_parser():
                             % P.DEFAULT_MAX_BYTES)
         p.set_defaults(fn=cmd_last, role=role)
     p = sub.add_parser("stats"); p.add_argument("thread"); p.set_defaults(fn=cmd_stats)
+    p = sub.add_parser("doctor", help="scan a rollout for error records, back it up, remove them"); p.add_argument("rollout"); p.add_argument("--dry-run", action="store_true"); p.set_defaults(fn=cmd_doctor)
     return ap
 
 
