@@ -344,23 +344,42 @@ def cmd_doctor(a):
         return 2
     bad = R.scan_errors(path)
     torn = R.count_torn(path)
+    briefs = [(i,) + R.error_brief(rec) for i, rec in bad]
+    cleaned = None
+    if bad and not a.dry_run:
+        try:
+            cleaned = R.clean_errors(path, renumber=a.renumber)
+        except RuntimeError as e:      # source changed mid-cleanup: nothing was written
+            print("doctor: %s" % e, file=sys.stderr)
+            return 1
+    if a.json:                         # HACKING.md: `--json` on everything, one value
+        out = {"path": path, "torn": torn,
+               "errors": [{"line": i, "timestamp": ts, "type": ptype, "code": code, "message": msg}
+                          for i, ts, ptype, code, msg in briefs]}
+        if not bad:
+            out["clean"] = True
+        elif a.dry_run:
+            out["dry_run"] = True
+        if cleaned:
+            out.update({"backup": cleaned[0], "removed": cleaned[1], "kept": cleaned[2],
+                        "renumbered": bool(a.renumber)})
+        print(_json(out))
+        return 0
     if torn:
         print("doctor: %s: torn lines: %d (unparsable, reported not removed)" % (path, torn))
     if not bad:
         print("doctor: %s: no error records" % path)
         return 0
-    for i, rec in bad:
-        ts, ptype, code, msg = R.error_brief(rec)
+    for i, ts, ptype, code, msg in briefs:
         print("doctor: line %d ts=%s payload=%s code=%s msg=%s" % (i, ts, ptype, code, msg))
     if a.dry_run:
         print("doctor: %d offending record(s), file untouched (--dry-run)" % len(bad))
         return 0
-    backup, removed, kept = R.clean_errors(path, renumber=a.renumber)
+    backup, removed, kept = cleaned
     print("doctor: backed up to %s; removed %d record(s); %d line(s) remain%s"
           % (backup, removed, kept, " (ordinals renumbered)" if a.renumber else ""))
     print("doctor: bounce the runtime before a cleaned rollout is re-read")
     return 0
-
 
 
 def build_parser():

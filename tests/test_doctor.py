@@ -1,4 +1,9 @@
 import json
+import os
+import stat
+from types import SimpleNamespace
+
+import pytest
 
 from bosun import rollout as R
 
@@ -39,3 +44,115 @@ def test_renumber_leaves_contiguous_ordinals(tmp_path):
     assert (removed, kept) == (1, 3)
     ords = [json.loads(l)["ordinal"] for l in open(f) if l.strip()]
     assert ords == [0, 1, 2]
+
+
+# --- review 22.12 (cgpt, PR #1): regression tests for the findings -------------------
+
+def _err(msg="{}"):
+    return {"timestamp": "t1", "ordinal": 0, "type": "event_msg",
+            "payload": {"type": "task_complete", "error": {"message": msg}}}
+
+
+def test_null_error_is_not_an_offender(tmp_path):
+    """P1: a producer serialising an absent error as null must not lose successful
+    task_complete records to the default cleanup."""
+    null_err = {"timestamp": "t0", "ordinal": 0, "type": "event_msg",
+                "payload": {"type": "task_complete", "error": None}}
+    f = _write(tmp_path, [null_err, _err()])
+    assert [i for i, _ in R.scan_errors(f)] == [2]
+    backup, removed, kept = R.clean_errors(f)
+    assert (removed, kept) == (1, 1)
+    assert json.loads(open(f).read())["payload"]["error"] is None
+
+
+def test_odd_shapes_do_not_crash(tmp_path):
+    """P2: JSON scalars, string errors, null and array messages — reporting and even
+    --dry-run must survive them."""
+    f = tmp_path / "rollout-z.jsonl"
+    f.write_text("\n".join([
+        "null",
+        '"a string"',
+        json.dumps({"timestamp": "t1", "payload": {"type": "task_complete", "error": "plain string"}}),
+        json.dumps({"timestamp": "t2", "payload": {"type": "task_complete",
+                 "error": {"message": None}}}),
+        json.dumps({"timestamp": "t3", "payload": {"type": "task_complete",
+                 "error": {"message": "[1,2]"}}}),
+    ]) + "\n")
+    found = R.scan_errors(f)
+    assert [i for i, _ in found] == [3, 4, 5]
+    for _, rec in found:
+        _ts, ptype, _code, msg = R.error_brief(rec)      # must not raise
+        assert ptype == "task_complete" and isinstance(msg, str)
+
+
+def test_renumber_advances_only_on_assigned(tmp_path):
+    """P2: a torn line between ordinal-bearing records consumes no ordinal and survives
+    byte-identical — the contiguous sequence stays contiguous."""
+    good0 = {"timestamp": "t0", "ordinal": 0, "type": "event_msg", "payload": {"type": "a"}}
+    good2 = {"timestamp": "t2", "ordinal": 2, "type": "event_msg", "payload": {"type": "b"}}
+    torn = '{"torn": '
+    f = tmp_path / "rollout-w.jsonl"
+    f.write_bytes("\n".join([json.dumps(good0), json.dumps(_err()), torn,
+                              json.dumps(good2)]).encode() + b"\n")
+    backup, removed, kept = R.clean_errors(f, renumber=True)
+    assert (removed, kept) == (1, 3)
+    lines = f.read_bytes().decode().splitlines()
+    assert lines[1] == torn                              # untouched, not U+FFFD-replaced
+    assert [json.loads(l)["ordinal"] for l in (lines[0], lines[2])] == [0, 1]
+
+
+def test_undecodable_bytes_survive(tmp_path):
+    """P2: surviving lines are raw bytes — a truncated multibyte char must not become
+    U+FFFD when another record is removed."""
+    good0 = {"timestamp": "t0", "ordinal": 0, "type": "event_msg", "payload": {"type": "a"}}
+    f = tmp_path / "rollout-v.jsonl"
+    torn_bytes = b'{"half": "\xc3\xa4'                 # truncated multibyte char
+    f.write_bytes(json.dumps(good0).encode() + b"\n" + json.dumps(_err()).encode()
+                  + b"\n" + torn_bytes + b"\n")
+    backup, removed, kept = R.clean_errors(f)
+    assert (removed, kept) == (1, 2)
+    assert torn_bytes in f.read_bytes()
+    assert open(backup, "rb").read().count(b"task_complete") == 1
+
+
+def test_permissions_survive_cleaning(tmp_path):
+    """P1: cleaning a 0600 rollout must not install umask permissions on it."""
+    f = tmp_path / "rollout-u.jsonl"
+    f.write_text(json.dumps(_err()) + "\n" + json.dumps({"ok": 1}) + "\n")
+    os.chmod(f, 0o600)
+    R.clean_errors(f)
+    assert stat.S_IMODE(os.stat(f).st_mode) == 0o600
+
+
+def test_backups_are_not_thread_files(tmp_path):
+    """P1: the .bkp backup must not shadow the cleaned file in thread lookups, or
+    tail/stats/grep read the uncleaned backup after doctor ran."""
+    tid = "00000000-0000-0000-0000-000000000001"
+    d = tmp_path / "2026" / "12" / "22"
+    d.mkdir(parents=True)
+    name = "rollout-2026-12-22T00-00-00-%s.jsonl" % tid
+    (d / name).write_text("{}\n")
+    (d / (name + ".bkp-20261222T000000Z")).write_text("{}\n")
+    assert R.rollout_path(tid, root=tmp_path) == str(d / name)
+
+
+def test_concurrent_change_aborts(tmp_path, monkeypatch):
+    """P1: a source that changes while doctor reads it (runtime appending) aborts with
+    the file untouched — os.replace must not silently discard the append."""
+    f = tmp_path / "rollout-t.jsonl"
+    before = json.dumps(_err()) + "\n"
+    f.write_text(before)
+    real_stat = os.stat
+    calls = []
+
+    def fake_stat(p, *a, **k):
+        st = real_stat(p)
+        calls.append(1)
+        if len(calls) == 1:
+            return st
+        return SimpleNamespace(st_size=st.st_size + 1, st_mtime_ns=st.st_mtime_ns + 10 ** 6)
+
+    monkeypatch.setattr(R.os, "stat", fake_stat)
+    with pytest.raises(RuntimeError):
+        R.clean_errors(f)
+    assert f.read_text() == before                       # untouched, no backup taken

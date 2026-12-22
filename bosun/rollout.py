@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import time
 
 from . import protocol as P
@@ -29,7 +30,7 @@ def rollout_files(root=None):
 
 def rollout_path(tid, root=None):
     hits = sorted(glob.glob(os.path.join(root or P.sessions_root(), *GLOB[:3],
-                                         "rollout-*%s*" % tid)))
+                                         "rollout-*%s*.jsonl" % tid)))
     if not hits:
         P.die("no rollout for thread %s" % tid, P.EXIT_ERROR)
     return hits[-1]
@@ -353,12 +354,17 @@ def stats(tid, path=None):
 
 
 def scan_errors(path):
-    """(lineno, record) for every JSONL record whose payload carries an `error`.
+    """(lineno, record) for every JSONL record whose payload carries a real `error`.
 
     The shape that motivated this (a rollout from 21.12): event_msg / task_complete with
     last_agent_message null and payload.error = {"message": "<nested JSON with code 400>",
     "codex_error_info": ...} — a turn that died mid-flight, recorded, poisoning every
     window that reads the file afterwards.
+
+    Review 22.12 (cgpt, PR #1): the `error` value must be truthy — a producer that
+    serialises an absent optional error as `"error": null` is not an offender and must
+    not be deleted. Records that parse to a JSON scalar (not an object) are skipped,
+    not crashes.
     """
     out = []
     with open(path, encoding="utf-8", errors="replace") as fh:
@@ -370,24 +376,39 @@ def scan_errors(path):
                 rec = json.loads(line)
             except ValueError:
                 continue
+            if not isinstance(rec, dict):
+                continue
             pl = rec.get("payload")
-            if isinstance(pl, dict) and "error" in pl:
+            if isinstance(pl, dict) and pl.get("error"):
                 out.append((i, rec))
     return out
 
 
 def error_brief(rec):
-    """(timestamp, payload_type, code, message) for reporting; never raises."""
-    pl = rec.get("payload") or {}
-    err = pl.get("error") or {}
+    """(timestamp, payload_type, code, message) for reporting; never raises, whatever
+    shape the record or its error field has (review 22.12: scalar records, string
+    errors, null or non-object nested JSON fall back to a printable raw message)."""
+    pl = rec.get("payload") if isinstance(rec, dict) else None
+    if not isinstance(pl, dict):
+        pl = {}
+    err = pl.get("error")
+    raw = err.get("message", "") if isinstance(err, dict) else err
+    if raw is None:
+        raw = ""
+    if not isinstance(raw, str):
+        raw = json.dumps(raw, ensure_ascii=False, default=repr)
     code, msg = "", ""
-    raw = err.get("message", "")
     try:
-        inner = (json.loads(raw).get("error") or {})
-        code, msg = str(inner.get("code", "")), str(inner.get("message", ""))
+        inner = json.loads(raw)
     except ValueError:
-        msg = str(raw)
-    return rec.get("timestamp", ""), pl.get("type", ""), code, msg[:120]
+        inner = None
+    if isinstance(inner, dict) and isinstance(inner.get("error"), dict):
+        inner_err = inner["error"]
+        code, msg = str(inner_err.get("code", "")), str(inner_err.get("message", ""))
+    else:
+        msg = raw
+    ts = rec.get("timestamp", "") if isinstance(rec, dict) else ""
+    return ts, pl.get("type", ""), code, msg[:120]
 
 
 def count_torn(path):
@@ -404,44 +425,67 @@ def count_torn(path):
     return n
 
 
+def _st_key(st):
+    return (st.st_size, st.st_mtime_ns)
+
+
 def clean_errors(path, renumber=False):
     """Back the file up, then remove the offending records from it. (backup, removed, kept)
 
     renumber=True renumbers the surviving records' `ordinal` to 0..N-1, leaving a contiguous
     sequence — the shape the 21.12 medal rollout was left in by a manual cleanup that the
     runtime then resumed from for hours without complaint. Deletion alone leaves a gap in
-    the ordinal sequence; contiguity is the only resume-safety claim we can evidence.
+    the ordinal sequence; contiguity is the only resume-safety claim we can evidence. The
+    counter advances only when an ordinal is actually assigned (review 22.12): blank, torn
+    and ordinal-less lines pass through and consume no number.
+
+    Review 22.12 (cgpt, PR #1), the other guarantees:
+    - surviving lines are written back as raw bytes: they never round-trip through
+      `errors="replace"`, so a torn line doctor promises to keep is never mutated (a
+      truncated multibyte char stays truncated, it does not become U+FFFD);
+    - the replacement carries the original file's permissions (a 0600 rollout does not
+      become 0644 under a 022 umask);
+    - a source that changes size or mtime while the cleanup runs (a live runtime
+      appending) aborts with RuntimeError before anything is written — bounce the
+      runtime first. The check cannot close the last instant before os.replace;
+      stopping the writer stays the contract, this catches the realistic case.
     """
+    st0 = os.stat(path)
     bad = scan_errors(path)
-    total = sum(1 for _ in open(path, encoding="utf-8", errors="replace"))
     if not bad:
-        return None, 0, total
-    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    backup = str(path) + ".bkp-" + stamp
-    shutil.copy2(path, backup)
+        return None, 0, sum(1 for _ in open(path, "rb"))
     badlines = {i for i, _ in bad}
     kept = []
-    with open(path, encoding="utf-8", errors="replace") as src:
-        for i, line in enumerate(src, 1):
+    with open(path, "rb") as src:
+        for i, raw in enumerate(src, 1):
             if i not in badlines:
-                kept.append(line)
+                kept.append(raw)
     if renumber:
         out = []
-        for n, line in enumerate(kept):
-            s = line.strip()
+        n = 0
+        for raw in kept:
             try:
-                rec = json.loads(s)
-            except ValueError:
-                out.append(line)
+                rec = json.loads(raw.decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                out.append(raw)
                 continue
             if isinstance(rec, dict) and "ordinal" in rec:
                 rec["ordinal"] = n
-                out.append(json.dumps(rec, ensure_ascii=False) + "\n")
+                n += 1
+                out.append(json.dumps(rec, ensure_ascii=False).encode("utf-8") + b"\n")
             else:
-                out.append(line)
+                out.append(raw)
         kept = out
+    if _st_key(os.stat(path)) != _st_key(st0):
+        raise RuntimeError("rollout changed while doctor read it (runtime still writing?): "
+                           "file untouched, no backup taken — bounce the runtime and rerun")
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    backup = str(path) + ".bkp-" + stamp
+    shutil.copy2(path, backup)
     tmp = str(path) + ".doctor-tmp"
-    with open(tmp, "w", encoding="utf-8") as dst:
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as dst:
         dst.writelines(kept)
+    os.chmod(tmp, stat.S_IMODE(st0.st_mode))
     os.replace(tmp, path)
     return backup, len(bad), len(kept)
