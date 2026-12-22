@@ -137,3 +137,27 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       redistribution rights — the committed fixture embeds Rust source carrying explicit
       LGPL-3.0-or-later notices (fixture lines 130-131), which conflicts with the blanket
       CC-BY-SA-4.0 claim; the repo is public now, so this one is the outward face.**
+- [ ] **C15 · doctor hardening residuals (cgpt review rounds 4-6, 22.12)** — after five
+      review rounds and 28 findings fixed (commits dafd9c0..1810453 on feat/bosun-doctor,
+      115 tests green, real data measured over 64k rollout lines at every round), round 6
+      still returns 1 P1 + 3 P2, all latent on this box:
+      (a) P1 ACL preservation — mode+uid/gid copies drop named ACL entries: a 0600 rollout
+      with a named-user read becomes group-readable in backup and replacement while the
+      named user loses access. Measured: 0/101 readable real rollouts carry named ACL
+      entries here — latent, live on ACL filesystems. Repro: setfacl u:USER:r on a 0600
+      rollout, doctor it, getfacl both outputs.
+      (b) P2 escaped ordinal keys — `"ord\u0069nal"` decodes for the JSON parser but not
+      for the raw-byte matcher, so such a record keeps its ordinal and consumes no counter:
+      --renumber reports success on a non-contiguous sequence. Measured: 0/64 459 real
+      lines carry an escaped top-level ordinal key. Repro: mixed file with `{"ord\u0069nal":1}`
+      and `{"ordinal":2}`, doctor --renumber -> [1, 0].
+      (c) P2 stdout encoding — the printable-report guard is a UTF-8 round-trip only; under
+      PYTHONIOENCODING=ascii a non-ASCII message raises UnicodeEncodeError at print AFTER
+      the replacement ran, backup path unreported. Repro: PYTHONIOENCODING=ascii bosun
+      doctor on a rollout with a non-ASCII error message.
+      (d) P2 filesystem failures — an unreadable-but-existing rollout passes isfile() and
+      raises PermissionError at scan; ENOSPC/read-only dir raise OSError at backup/staging
+      outside the RuntimeError handler; a staging failure after backup completion leaves
+      the backup unreported. Repro: chmod 000 the rollout / full fs / read-only dir.
+      Each needs its closing test per RELEASE-BAR #2. Merge decision — fix-first vs
+      merge-with-ticket — is Andre's; the gate is his ruleset review-requirement click.
