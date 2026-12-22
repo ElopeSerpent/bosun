@@ -10,10 +10,10 @@ PY         ?= python3
 # System pytest first (Debian `python3-pytest`, installed 2026-12-12); a repo .venv is the fallback.
 PYTEST     ?= $(shell command -v pytest >/dev/null 2>&1 && echo pytest || echo "$(PY) -m pytest")
 
-# Upstream test client. Relative first (the checkout in the work dir), then the build this box
-# actually has: /opt/codex/serpentina-codex/codex-rs/target/dev-small (measured 2026-12-12).
+# Upstream test client: relative checkout first, then PATH. Point it at your own build with
+# CODEX_APPSERVER_TEST_CLIENT=/path/to/codex-app-server-test-client make live-check.
 CODEX_APPSERVER_TEST_CLIENT ?= $(shell for p in ../codex/codex-rs/target/debug/codex-app-server-test-client \
-                                   /opt/codex/serpentina-codex/codex-rs/target/dev-small/codex-app-server-test-client; \
+                                   codex-app-server-test-client; \
                                    do [ -x "$$p" ] && { echo "$$p"; break; }; done)
 CODEX_BIN  ?= /usr/local/bin/codex
 LIVE_PORT  ?= 4222
@@ -62,3 +62,10 @@ live-check:
 
 clean:
 	rm -rf __pycache__ bosun/__pycache__ tests/__pycache__ .pytest_cache
+
+PREFIX ?= $(HOME)/.local
+DESTDIR ?=
+install: ## install the CLI into $(DESTDIR)$(PREFIX)/bin
+	mkdir -p $(DESTDIR)$(PREFIX)/bin
+	install -m 755 bin/bosun $(DESTDIR)$(PREFIX)/bin/bosun
+	@[ -f bin/helm ] && install -m 755 bin/helm $(DESTDIR)$(PREFIX)/bin/helm || true

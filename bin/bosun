@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: CC-BY-SA-4.0
 # bosun — entry point only. The code is the `bosun` package next to this file:
 #   protocol (names/paths/codes) · rollout (files) · client (JSON-RPC) · cli (flags/printing)
 # Surfaces and exit codes: docs/PROTOCOL.md.

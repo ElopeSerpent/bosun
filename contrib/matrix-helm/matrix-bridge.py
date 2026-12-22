@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: CC-BY-SA-4.0
 """Receive Matrix room messages and pass them to helm over stdin.
 
-Who wakes me (Andre, 20.12): MATRIX_ROOM is the room this bridge watched before and keeps
+Who wakes me: MATRIX_ROOM is the room this bridge watches and keeps
 its old behaviour — every message from an allowed sender. MATRIX_ROOMS names further rooms;
 in those a message wakes me only when it mentions me, unless the room turns out to be a DM
 (two members), because "or if you receive a DM" was part of the ask. MATRIX_ALWAYS_ROOMS
 lists rooms that stay mention-free. MATRIX_SENDERS remains the list of people allowed to
-wake me: @andre and @johannes for now, and @sebastian when he starts in January.
+wake me: the senders configured in MATRIX_SENDERS (see bridge.env.example).
 """
 import json
 import os
@@ -33,7 +34,7 @@ allowed = {s.strip() for s in env["MATRIX_SENDERS"].split(",")}
 target = env.get("HELM_THREAD", "assistant")
 dry = env.get("DRY_RUN", "1") != "0"
 mention_required = env.get("MATRIX_MENTION_REQUIRED", "1") != "0"
-homeserver = env.get("MATRIX_HOMESERVER", "https://matrix.serpentina.net")
+homeserver = env.get("MATRIX_HOMESERVER", "https://matrix.org")  # set it in bridge.env; see the example
 _ROOM_ID = re.compile(r"![A-Za-z0-9_./:+-]+")
 _bad = sorted(r for r in rooms | always if not _ROOM_ID.fullmatch(r))
 if not rooms or _bad:

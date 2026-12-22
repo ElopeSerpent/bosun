@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: CC-BY-SA-4.0
 # /// script
 # requires-python = ">=3.10"
 # dependencies = ["websockets>=15,<17"]
@@ -477,8 +478,8 @@ TYPED_BOOL = re.compile(r"^(?:true|false)$")
 
 def config_value(value):
     """Type a CLI string for config/value/write, whose value is untyped JSON: integers and
-    floats as numbers, true/false as bools, everything else stays a string (Andre 21.12:
-    the regex decides, not the caller)."""
+    floats as numbers, true/false as bools, everything else stays a string (the regex decides,
+    not the caller)."""
     if TYPED_INT.fullmatch(value):
         return int(value)
     if TYPED_FLOAT.fullmatch(value):

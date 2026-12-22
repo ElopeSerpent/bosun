@@ -1,6 +1,6 @@
 # PROTOCOL — the two surfaces companion touches
 
-Written 2026-12-12. Every number here came from a command in that turn; the command is printed with it,
+Every number here came from a command; the command is printed with it,
 so a reader can re-run the fact instead of trusting me. Nothing in this file is from memory
 (RELEASE-BAR #3). Where this file and `~/work/app-server-schema` disagree, the schema is right and this
 file has a bug.
@@ -9,7 +9,7 @@ file has a bug.
 codex-cli 0.173.0            # codex --version
 293 files in ~/work/app-server-schema/v2/
 diff -rq ~/work/app-server-schema/v2 ~/tmp/schema-1212/v2   -> 0 lines
-             # regenerated this turn with `codex app-server generate-json-schema --out ~/tmp/schema-1212`
+             # regenerated with `codex app-server generate-json-schema --out <dir>`
 ```
 
 ---
@@ -274,7 +274,7 @@ stderr and a non-zero exit ("boundary not found"). That is an exit-code contract
 D1's commit. **Recommendation: refuse.** A ruling is wanted; until then the behaviour is pinned by
 `test_before_that_matches_nothing_keeps_everything`.
 
-## `grep --days` — what the window means (since D3, 2026-12-12)
+## `grep --days` — what the window means (since D3)
 
 `--days N` keeps rollouts whose **session date** is in `[today-(N-1), today]`, default `N=5`;
 `--days 0` is no window. The session date is the date inside `rollout-YYYY-MM-DDT…`, not the file's

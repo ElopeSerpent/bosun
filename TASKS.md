@@ -80,13 +80,13 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
 - [ ] **C4 · `--format tsv`** — for piping into `awk`/`sort | column`.
       Test: `bosun turns <id> --format tsv | awk '{s+=$2} END {print s}'` equals the tool_calls sum in
       `stats`. Test to write: a golden per command in tsv form, same normalization as T1.
-- [ ] **C5 · `export <id>`** — foldable markdown transcript for Andre (port `support/recall md`),
+- [ ] **C5 · `export <id>`** — foldable markdown transcript export (port `support/recall md`),
       byte-capped per item. Test: a thread exports under 40 KB and his messages are verbatim.
       Test to write: an export golden over the fixture with a byte-budget assertion.
 - [ ] **C6 · `grep --fuzzy`** — stdlib `difflib` against a vocabulary built from note titles and first
       lines, so "I rg and declare I never researched this" gets an answer before I start.
       Test: query "memory without llm" returns `cognee-remember-mechanics-and-floor-plan-2026-12-11.md`.
-- [ ] **C7 · `stats --all --since 7d`** — the cost table for the question Andre asked on 11.12: does the
+- [ ] **C7 · `stats --all --since 7d`** — the cost table for a standing question: does the
       handover make me dumber? Depends on D3 (`--days` does not filter by date) and on
       `token_usage_record.thread_token_usage` (docs/PROTOCOL.md#token-usage) rather than summing requests.
       Test: reproduces the P2 table (156/282/175) from files, without me counting by hand.

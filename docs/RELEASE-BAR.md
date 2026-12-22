@@ -1,12 +1,12 @@
 # Release bar — what "done" means in this repo
 
-Written 2026-12-12 after Andre's review of the first turn (`companion` = one 373-line file, no tests, ten
-issues that read like a to-do list). It is not an apology and it is not a style guide: it is the list of
+Written 2026-12-12 after a review of the first turn (one 373-line file, no tests, ten issues
+that read like a to-do list). It is not an apology and it is not a style guide: it is the list of
 things that cannot be faked, so that a turn which skips them cannot call itself finished.
 
 ## Verified state at the time of writing
 
-`./companion --help` works; `threads|turns|grep|tail|stats` were run against real rollouts and matched.
+`bosun --help` works; `threads|turns|grep|tail|stats` were run against real rollouts and matched.
 `revert` and `send` are written and **unrun**. There is no `tests/` directory. Issues #1–#10 are all open
 (measured via the API), 75–296 bytes each. `HANDOVER.md` names the commands that actually ran — that part
 was right and stays the rule.
@@ -23,7 +23,7 @@ was right and stays the rule.
    and my code disagree, the schema is right and the code is a bug.
 4. **One artifact per turn, one commit.** A turn that produced three things produced none of them well.
 5. **The author does not sign off.** Review happens in a context that did not write the diff — a fresh
-   window or Andre — with authority to reopen a ticket the author closed. I am a weak tester of my own work;
+   window or a human reviewer — with authority to reopen a ticket the author closed. I am a weak tester of my own work;
    that is a known property of this system, not a mood.
 6. **Stop is a valid, reported outcome.** If the bar cannot be met inside the turn, write the blocker into
    `HANDOVER.md` with the exact next action and stop. An unfinished turn that says so beats a finished turn
