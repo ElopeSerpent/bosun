@@ -100,3 +100,8 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       missing: per-file access statistics (read/write/edit paths) and a roll-up face. His pain, 22.12.
 - [ ] **C11 · live-turns face + contrib hooks** — obtain the last live turns from the app-server and ship a
       contrib hook example that uses it, sanitized of personal parts. His pain, 22.12.
+- [ ] **C12 · prove doctor's resume claim** — scan/backup/remove are tested (unit + real copy);
+      unproven: turn replay on a resumed/attached thread (thread/read on a non-loaded thread
+      serves the shell with turns empty; an empty CODEX_HOME cannot stand in — it falls back to
+      OpenAI auth login, Andre 22.12). Harness: /home/elope/tmp/codex-e2e-* + e2e_rpc*.py.
+      Until proven, doctor stays off master (branch feat/bosun-doctor, PR open).
