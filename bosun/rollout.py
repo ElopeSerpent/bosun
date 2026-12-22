@@ -381,8 +381,8 @@ def scan_errors(path):
     """
     out = []
     for i, raw in _iter_lines(path):
-        s = raw.strip()
-        if not s:
+        s = raw.strip(b" \t\r\n")              # JSON whitespace only: \x0b is data, not
+        if not s:                               # padding (round 4) — such a line is torn
             continue
         try:
             text = s.decode("utf-8")            # strict: invalid UTF-8 is torn, not data
@@ -390,7 +390,7 @@ def scan_errors(path):
             continue
         try:
             rec = _strict_json(text)
-        except ValueError:
+        except (ValueError, RecursionError):    # deep nesting: unprocessable, not fatal
             continue
         if not isinstance(rec, dict):
             continue
@@ -416,7 +416,7 @@ def error_brief(rec):
     code, msg = "", ""
     try:
         inner = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         inner = None
     if isinstance(inner, dict) and isinstance(inner.get("error"), dict):
         inner_err = inner["error"]
@@ -424,7 +424,11 @@ def error_brief(rec):
     else:
         msg = raw
     ts = rec.get("timestamp", "") if isinstance(rec, dict) else ""
-    return ts, pl.get("type", ""), code, msg[:120]
+    # printable before anything is modified: a lone surrogate in a message (\ud800 is a
+    # legal JSON escape) would raise UnicodeEncodeError on print AFTER the cleanup ran
+    # and the backup path would go unreported (review 22.12 round 4)
+    msg = msg[:120].encode("utf-8", "backslashreplace").decode("utf-8")
+    return ts, pl.get("type", ""), code, msg
 
 
 def count_torn(path):
@@ -434,18 +438,21 @@ def count_torn(path):
     parsing through replacement characters. Round 3: same for NaN constants."""
     n = 0
     for _i, raw in _iter_lines(path):
-        s = raw.strip()
+        s = raw.strip(b" \t\r\n")              # JSON whitespace only (round 4)
         if not s:
             continue
         try:
             _strict_json(s.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
-            n += 1
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            n += 1                              # torn: unparsable, undecodable, too deep
     return n
 
 
 def _st_key(st):
-    return (st.st_size, st.st_mtime_ns)
+    """Change-detection key: content length, mtime, AND identity (dev, inode, ctime) —
+    size+mtime alone miss a same-length replacement installed by rename after a
+    copy2 (review 22.12 round 4); the inode changes, the key must too."""
+    return (st.st_size, st.st_mtime_ns, st.st_dev, st.st_ino, st.st_ctime_ns)
 
 
 def source_key(path):
@@ -516,21 +523,56 @@ def _make_backup(path, st0):
     raise RuntimeError("cannot create a unique backup for %s" % path)
 
 
-_ORD_RE = re.compile(rb'"ordinal"(\s*:\s*)(-?(?:0|[1-9]\d*|\d*\.\d+)(?:[eE][+-]?\d+)?)')
+_ORD_KEY = re.compile(rb'"ordinal"\s*:')
+_ORD_VAL = re.compile(rb'(\s*:\s*)(-?(?:0|[1-9]\d*|\d*\.\d+)(?:[eE][+-]?\d+)?)(?=\s*[,}])')
+
+
+def _ordinal_span(raw):
+    """(start, end) of the COMPLETE numeric token belonging to the top-level "ordinal"
+    key, or None. Depth-aware on purpose (review 22.12 round 4): a flat regex cannot
+    tell a top-level key from a nested one — `"payload":{"ordinal":123}` was fair game
+    for it — and it half-matched `7.5` to `0.5`. This walks the line with string and
+    escape awareness, accepts a key only at depth 1, and rejects the whole line (None)
+    when the value is not one complete number token: null, nested-only, or ambiguous
+    all pass through untouched."""
+    depth = 0
+    in_str = False
+    esc = False
+    i = 0
+    n = len(raw)
+    while i < n:
+        c = raw[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif c == 0x5c:
+                esc = True
+            elif c == 0x22:
+                in_str = False
+        elif c == 0x22:
+            if _ORD_KEY.match(raw, i):
+                m = _ORD_VAL.match(raw, i + 9)
+                if depth == 1 and m:
+                    return (m.start(2), m.end(2))
+                return None
+            in_str = True
+        elif c in b"{[":
+            depth += 1
+        elif c in b"}]":
+            depth -= 1
+        i += 1
+    return None
 
 
 def _replace_ordinal(raw, new_n):
     """Replace the ordinal token in the raw line, every other byte as written. Full
     re-serialization through Python can turn 1e400 into Infinity and round
-    high-precision decimals (review 22.12 round 3); surgery cannot. A line whose
-    "ordinal" pattern does not match exactly once — no match, or a nested copy — is
-    passed through untouched rather than guessed at (measured 22.12: zero ambiguous
-    lines in 64k real rollout lines)."""
-    hits = _ORD_RE.findall(raw)
-    if len(hits) != 1:
+    high-precision decimals (review 22.12 round 3); surgery cannot, and the span
+    lookup is structural, not pattern-luck (round 4). None = pass the line through."""
+    span = _ordinal_span(raw)
+    if span is None:
         return None
-    return _ORD_RE.sub(lambda m: b'"ordinal"' + m.group(1) + str(new_n).encode(),
-                       raw, count=1)
+    return raw[:span[0]] + str(new_n).encode() + raw[span[1]:]
 
 
 def clean_errors(path, renumber=False, expect=None):
@@ -584,7 +626,7 @@ def clean_errors(path, renumber=False, expect=None):
         for raw in kept:
             try:
                 rec = _strict_json(raw.decode("utf-8"))
-            except (ValueError, UnicodeDecodeError):
+            except (ValueError, UnicodeDecodeError, RecursionError):
                 out.append(raw)
                 continue
             if isinstance(rec, dict) and "ordinal" in rec:

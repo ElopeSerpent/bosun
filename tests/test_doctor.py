@@ -150,7 +150,9 @@ def test_concurrent_change_aborts(tmp_path, monkeypatch):
         calls.append(1)
         if len(calls) == 1:
             return st
-        return SimpleNamespace(st_size=st.st_size + 1, st_mtime_ns=st.st_mtime_ns + 10 ** 6)
+        return SimpleNamespace(st_size=st.st_size + 1, st_mtime_ns=st.st_mtime_ns + 10 ** 6,
+                           st_dev=st.st_dev, st_ino=st.st_ino,
+                           st_ctime_ns=st.st_ctime_ns)
 
     monkeypatch.setattr(R.os, "stat", fake_stat)
     with pytest.raises(RuntimeError):
@@ -224,7 +226,9 @@ def test_change_during_staging_aborts(tmp_path, monkeypatch):
         calls.append(1)
         if len(calls) <= 2:                    # st0 + first gate: unchanged
             return st
-        return SimpleNamespace(st_size=st.st_size + 1, st_mtime_ns=st.st_mtime_ns + 10 ** 6)
+        return SimpleNamespace(st_size=st.st_size + 1, st_mtime_ns=st.st_mtime_ns + 10 ** 6,
+                           st_dev=st.st_dev, st_ino=st.st_ino,
+                           st_ctime_ns=st.st_ctime_ns)
 
     monkeypatch.setattr(R.os, "stat", fake_stat)
     with pytest.raises(RuntimeError):
@@ -291,7 +295,9 @@ def test_renumber_preserves_odd_number_bytes(tmp_path):
     data = f.read_bytes()
     assert b'"value":1e400' in data                    # not Infinity
     assert b'"ordinal":0' in data                      # 7 -> 0
-    assert b'"ordinal":3' in data                      # ambiguous line: untouched
+    # the structural matcher renumbers the TOP-LEVEL ordinal even when a nested one
+    # exists (round 4), and leaves the nested 9 alone
+    assert b'"ordinal":1,"nested":{"ordinal":9}' in data
 
 
 def test_foreign_ownership_aborts_before_replace(tmp_path, monkeypatch):
@@ -309,3 +315,67 @@ def test_foreign_ownership_aborts_before_replace(tmp_path, monkeypatch):
     assert R.scan_errors(f) != []                      # untouched: the error is still there
     assert not list(tmp_path.glob(".doctor-*"))
     assert not list(tmp_path.glob("*.bkp-*"))          # partial backup removed
+
+
+# --- review 22.12 round 4 (cgpt re-review of round-3 code): regressions ---------------
+
+def test_nested_ordinal_not_touched_and_full_token_matched(tmp_path):
+    """P1: renumbering edits the COMPLETE token of the TOP-LEVEL ordinal — a nested
+    "ordinal" is never a candidate, 7.5 becomes 0 whole (not 0.5), a top-level null
+    passes the line through."""
+    nested = b'{"timestamp":"t0","ordinal":null,"payload":{"ordinal":123,"type":"a"}}'
+    sevenfive = b'{"timestamp":"t1","ordinal":7.5,"payload":{"type":"b"}}'
+    f = tmp_path / "rollout-o4.jsonl"
+    f.write_bytes(json.dumps(_err()).encode() + b"\n" + nested + b"\n" + sevenfive + b"\n")
+    backup, removed, kept = R.clean_errors(f, renumber=True)
+    data = f.read_bytes()
+    assert b'"ordinal":123' in data                 # nested: untouched
+    assert b'"ordinal":null' in data                # top-level null: line passed through
+    assert b'"ordinal":0,"payload"' in data         # 7.5 -> 0, complete token
+    assert b"0.5" not in data
+
+
+def test_vertical_tab_line_is_torn(tmp_path):
+    """P2: \\x0b is not JSON whitespace — a line padded with it is torn, reported and
+    preserved, never an offender."""
+    vt = b'\x0b{"payload":{"type":"task_complete","error":{"message":"x"}}}\n'
+    f = tmp_path / "rollout-vt.jsonl"
+    f.write_bytes(vt + json.dumps(_err()).encode() + b"\n")
+    assert R.count_torn(f) == 1
+    assert [i for i, _ in R.scan_errors(f)] == [2]
+    backup, removed, kept = R.clean_errors(f)
+    assert (removed, kept) == (1, 1)
+    assert vt in f.read_bytes()                     # torn line preserved byte-identical
+
+
+def test_deep_nesting_does_not_abort(tmp_path):
+    """P2: a line too deep for the JSON decoder is unprocessable — torn, preserved,
+    and the rest of the cleanup still runs."""
+    deep = b'{"payload":' + b"[" * 50000 + b"]" * 50000 + b"}\n"   # > the decoder's limit
+    f = tmp_path / "rollout-deep.jsonl"
+    f.write_bytes(deep + json.dumps(_err()).encode() + b"\n")
+    assert R.count_torn(f) == 1
+    assert [i for i, _ in R.scan_errors(f)] == [2]
+    backup, removed, kept = R.clean_errors(f)
+    assert (removed, kept) == (1, 1)
+    assert deep in f.read_bytes()
+
+
+def test_surrogate_message_stays_printable(tmp_path):
+    """P2: a lone surrogate in an error message (legal JSON escape) must not crash
+    printing after the cleanup — error_brief returns UTF-8-encodable text."""
+    rec = {"timestamp": "t1", "payload": {"type": "task_complete",
+           "error": {"message": json.dumps({"error": {"code": 1, "message": "\ud800boom"}})}}}
+    _ts, _ptype, _code, msg = R.error_brief(rec)
+    msg.encode("utf-8")                             # would raise on a raw lone surrogate
+    assert "boom" in msg
+
+
+def test_change_key_includes_identity(tmp_path):
+    """P2: the guard key must notice a same-size/same-mtime replacement (rename)."""
+    a = tmp_path / "a.jsonl"
+    a.write_text("x" * 100)
+    b = tmp_path / "b.jsonl"
+    b.write_text("y" * 100)
+    os.utime(b, ns=(os.stat(a).st_atime_ns, os.stat(a).st_mtime_ns))
+    assert R.source_key(a) != R.source_key(b)       # different inodes, same size+mtime
