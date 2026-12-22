@@ -107,3 +107,33 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
 - [ ] **C13 · doctor blind spots: ordinal gaps and duplicates** — delete/dupordinal cycles resume
       fine but doctor reports nothing (22.12 matrix). Detecting non-contiguous or duplicated
       ordinals is a candidate feature; the runtime tolerates both at turn level.
+- [ ] **C14 · repo review batch (cgpt whole-repo review, 22.12)** — the second review pass
+      (review-repo.log, 240 KB, in /home/cgpt/workspace/bosun; driver log DONE marker 13:01Z)
+      filed 8 P1 + 14 P2 repo-wide. Not feature tickets: per RELEASE-BAR #2 each item needs its
+      own closing test before code — pick one up, write the test, fix it, delete the item.
+      **Already fixed, closes on PR #1 merge (dafd9c0):** "Exclude Helm backups from rollout
+      resolution" (rollout.py:29-34) — the lookup glob is .jsonl-only now, so .bkp/.doctor-tmp/
+      helm backups cannot shadow a rollout.
+      P1: Makefile:68-71 install the Python package alongside the CLI launchers · client.py:85-88
+      follow loaded-thread pagination before reporting the server free ·
+      contrib/matrix-helm/matrix-bridge.py:90-97 apply Matrix authorization checks to every
+      incoming event · contrib/selfrestart/selfrestart.sh:15-19 keep restart arguments out of the
+      generated shell program · Makefile:56-61 fail live-check when either client fails ·
+      Makefile:52-61 restrict live-check cleanup to the server the target started ·
+      cli.py:261-269 refuse ambiguous thread names before mutating live state.
+      P2: Makefile:33-36 offline smoke tests independent of personal sessions · client.py:64-68
+      absolute RPC deadline during notification traffic · client.py:66-71 distinguish server
+      requests from replies with matching IDs · rollout.py:304-312 preserve turn attribution for
+      message grep hits · cli.py:247-252 filter live threads before truncating display names ·
+      cli.py:279-290 handle missing and null names in live thread resolution ·
+      tests/test_schema_facts.py:33-46 validate actual outbound RPC values against the schemas ·
+      tests/equiv.sh:57-63 no arbitrary regressions in equivalence exceptions ·
+      selfrestart.sh:15-25 restart readiness and delivery failures observable ·
+      contrib/matrix-helm/bridge.env.example:18-20 default the distributed Matrix config to
+      dry-run · cli.py:378-384 report file-face input errors through the documented CLI contract ·
+      README.md:7-10 document request token sizes separately from thread cost ·
+      docs/PROTOCOL.md:267-275 correct the documented missing-boundary behavior (cmd_turns
+      refuses with exit 1, it does not return every turn) · **README.md:21-24 verify fixture
+      redistribution rights — the committed fixture embeds Rust source carrying explicit
+      LGPL-3.0-or-later notices (fixture lines 130-131), which conflicts with the blanket
+      CC-BY-SA-4.0 claim; the repo is public now, so this one is the outward face.**
