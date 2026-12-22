@@ -342,13 +342,15 @@ def cmd_doctor(a):
     if not os.path.isfile(path):
         print("doctor: no such file: %s" % path, file=sys.stderr)
         return 2
+    key0 = R.source_key(path)          # before the report scan: cleanup must match it
     bad = R.scan_errors(path)
     torn = R.count_torn(path)
     briefs = [(i,) + R.error_brief(rec) for i, rec in bad]
     cleaned = None
     if bad and not a.dry_run:
         try:
-            cleaned = R.clean_errors(path, renumber=a.renumber)
+            cleaned = R.clean_errors(path, renumber=a.renumber,
+                                     expect=(key0, [i for i, _ in bad]))
         except RuntimeError as e:      # source changed mid-cleanup: nothing was written
             print("doctor: %s" % e, file=sys.stderr)
             return 1

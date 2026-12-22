@@ -233,3 +233,79 @@ def test_change_during_staging_aborts(tmp_path, monkeypatch):
     assert not list(tmp_path.glob(".doctor-*"))           # staging file removed
     backups = list(tmp_path.glob("*.bkp-*"))
     assert len(backups) == 1 and backups[0].read_text() == before
+
+
+# --- review 22.12 round 3 (cgpt re-review of round-2 code): regressions ---------------
+
+def test_append_between_scan_and_clean_aborts(tmp_path, monkeypatch):
+    """P1 (CLI flow): an error record appended between the report scan and the cleanup
+    must abort the cleanup — it was never reported, so it must not be removed."""
+    import contextlib
+    import io
+    from bosun import cli as C
+    f = tmp_path / "rollout-r3.jsonl"
+    f.write_text(json.dumps(_err()) + "\n")
+    real_scan = R.scan_errors
+    appended = []
+
+    def scan_then_append(path):
+        found = real_scan(path)
+        if not appended:
+            appended.append(1)
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"timestamp": "t9", "ordinal": 1, "type": "event_msg",
+                                     "payload": {"type": "task_complete",
+                                                 "error": {"message": "{}"}}}) + "\n")
+        return found
+
+    monkeypatch.setattr(R, "scan_errors", scan_then_append)
+    a = SimpleNamespace(rollout=str(f), dry_run=False, renumber=False, json=False)
+    with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+        rc = C.cmd_doctor(a)
+    assert rc == 1
+    lines = [json.loads(l) for l in f.read_text().splitlines() if l.strip()]
+    assert len(lines) == 2 and all(l["payload"].get("error") for l in lines)
+    assert not list(tmp_path.glob("*.bkp-*"))          # aborted before any staging
+
+
+def test_nan_constant_is_torn_not_deleted(tmp_path):
+    """P2: NaN/Infinity are Python-legal, JSON-illegal — such a line is torn
+    (reported, preserved), never an offender."""
+    nan_line = b'{"timestamp":"t1","payload":{"type":"task_complete","error":NaN}}\n'
+    f = tmp_path / "rollout-nan.jsonl"
+    f.write_bytes(json.dumps(_err()).encode() + b"\n" + nan_line)
+    assert R.count_torn(f) == 1
+    assert [i for i, _ in R.scan_errors(f)] == [1]
+    backup, removed, kept = R.clean_errors(f)
+    assert nan_line in f.read_bytes()
+
+
+def test_renumber_preserves_odd_number_bytes(tmp_path):
+    """P2: renumbering edits only the ordinal token — 1e400 must not become Infinity
+    on the way, and an ambiguous (nested-duplicate) ordinal line passes through."""
+    odd = b'{"timestamp":"t0","ordinal":7,"value":1e400,"payload":{"type":"a"}}'
+    amb = b'{"timestamp":"t1","ordinal":3,"nested":{"ordinal":9},"payload":{"type":"b"}}'
+    f = tmp_path / "rollout-f3.jsonl"
+    f.write_bytes(json.dumps(_err()).encode() + b"\n" + odd + b"\n" + amb + b"\n")
+    backup, removed, kept = R.clean_errors(f, renumber=True)
+    data = f.read_bytes()
+    assert b'"value":1e400' in data                    # not Infinity
+    assert b'"ordinal":0' in data                      # 7 -> 0
+    assert b'"ordinal":3' in data                      # ambiguous line: untouched
+
+
+def test_foreign_ownership_aborts_before_replace(tmp_path, monkeypatch):
+    """P2: when uid/gid cannot be kept (doctor as another account), abort before
+    replace — no half-made backup, rollout untouched."""
+    f = tmp_path / "rollout-own.jsonl"
+    f.write_text(json.dumps(_err()) + "\n" + json.dumps({"ok": 1}) + "\n")
+
+    def deny(p, uid, gid, *a, **k):
+        raise PermissionError("Operation not permitted")
+
+    monkeypatch.setattr(R.os, "chown", deny)
+    with pytest.raises(RuntimeError):
+        R.clean_errors(f)
+    assert R.scan_errors(f) != []                      # untouched: the error is still there
+    assert not list(tmp_path.glob(".doctor-*"))
+    assert not list(tmp_path.glob("*.bkp-*"))          # partial backup removed

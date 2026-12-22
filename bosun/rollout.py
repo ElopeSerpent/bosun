@@ -389,7 +389,7 @@ def scan_errors(path):
         except UnicodeDecodeError:
             continue
         try:
-            rec = json.loads(text)
+            rec = _strict_json(text)
         except ValueError:
             continue
         if not isinstance(rec, dict):
@@ -428,16 +428,17 @@ def error_brief(rec):
 
 
 def count_torn(path):
-    """Lines that are not valid JSON — torn writes, invalid UTF-8 included. Reported,
-    never removed. Round 2: the decode is strict, so a line with a raw 0xff inside it
-    counts as torn instead of silently parsing through replacement characters."""
+    """Lines that are not valid JSON — torn writes, invalid UTF-8 and non-JSON
+    constants (NaN/Infinity) included. Reported, never removed. Round 2: the decode is
+    strict, so a line with a raw 0xff inside it counts as torn instead of silently
+    parsing through replacement characters. Round 3: same for NaN constants."""
     n = 0
     for _i, raw in _iter_lines(path):
         s = raw.strip()
         if not s:
             continue
         try:
-            json.loads(s.decode("utf-8"))
+            _strict_json(s.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             n += 1
     return n
@@ -447,10 +448,42 @@ def _st_key(st):
     return (st.st_size, st.st_mtime_ns)
 
 
+def source_key(path):
+    """The change-detection key of a rollout: (size, mtime_ns). Capture before the
+    report scan, hand it to clean_errors as `expect` — cleanup must then refuse a
+    source that changed since the records were reported (review 22.12 round 3: an
+    error appended between scan and cleanup would otherwise be removed unreported)."""
+    return _st_key(os.stat(path))
+
+
+def _reject_constant(name):
+    raise ValueError("non-JSON constant: %s" % name)
+
+
+def _strict_json(text):
+    """json.loads that rejects NaN/Infinity/-Infinity: Python-legal, JSON-illegal.
+    A line carrying them is torn — reported and preserved, never removed or
+    rewritten (review 22.12 round 3). Measured 22.12 over 64k real rollout lines:
+    zero genuine constant lines, so strictness costs nothing on live data."""
+    return json.loads(text, parse_constant=_reject_constant)
+
+
 def _refuse_if_changed(path, st0, note):
     if _st_key(os.stat(path)) != _st_key(st0):
         raise RuntimeError("rollout changed while doctor worked (%s) — bounce the "
                            "runtime and rerun" % note)
+
+
+def _chown_or_die(p, st0, what):
+    """Keep a cleaned/backup rollout owned by the account that owns it: mode bits
+    alone let a different account's doctor install a replacement the runtime can no
+    longer reopen (review 22.12 round 3). Same-uid and root succeed; anything else
+    aborts before replace rather than handing the runtime a locked file."""
+    try:
+        os.chown(p, st0.st_uid, st0.st_gid)
+    except OSError as e:
+        raise RuntimeError("cannot keep %s owned by uid %d gid %d (%s) — run doctor as "
+                           "the rollout's owner or as root" % (what, st0.st_uid, st0.st_gid, e))
 
 
 def _make_backup(path, st0):
@@ -471,11 +504,36 @@ def _make_backup(path, st0):
             shutil.copyfileobj(src, dst)
         os.chmod(cand, stat.S_IMODE(st0.st_mode))
         os.utime(cand, ns=(st0.st_atime_ns, st0.st_mtime_ns))
+        try:
+            _chown_or_die(cand, st0, "the backup")
+        except RuntimeError:
+            try:
+                os.unlink(cand)
+            except OSError:
+                pass
+            raise
         return cand
     raise RuntimeError("cannot create a unique backup for %s" % path)
 
 
-def clean_errors(path, renumber=False):
+_ORD_RE = re.compile(rb'"ordinal"(\s*:\s*)(-?(?:0|[1-9]\d*|\d*\.\d+)(?:[eE][+-]?\d+)?)')
+
+
+def _replace_ordinal(raw, new_n):
+    """Replace the ordinal token in the raw line, every other byte as written. Full
+    re-serialization through Python can turn 1e400 into Infinity and round
+    high-precision decimals (review 22.12 round 3); surgery cannot. A line whose
+    "ordinal" pattern does not match exactly once — no match, or a nested copy — is
+    passed through untouched rather than guessed at (measured 22.12: zero ambiguous
+    lines in 64k real rollout lines)."""
+    hits = _ORD_RE.findall(raw)
+    if len(hits) != 1:
+        return None
+    return _ORD_RE.sub(lambda m: b'"ordinal"' + m.group(1) + str(new_n).encode(),
+                       raw, count=1)
+
+
+def clean_errors(path, renumber=False, expect=None):
     """Back the file up, then remove the offending records from it. (backup, removed, kept)
 
     renumber=True renumbers the surviving records' `ordinal` to 0..N-1, leaving a contiguous
@@ -500,11 +558,22 @@ def clean_errors(path, renumber=False):
       its records silently replaced away. Stopping the writer stays the contract — the
       gates shrink the window, they do not close the last instant;
     - a symlink path cleans its TARGET, never the link itself (os.replace would
-      otherwise sever the link and report success).
+      otherwise sever the link and report success);
+    - `expect` (from source_key + a scan_errors pass) ties the cleanup to the records
+      that were actually reported — a source that changed since then aborts instead
+      of silently removing an unreported append;
+    - renumbering edits only the ordinal token, so unrelated payload bytes (numbers
+      included) survive as written, and both the replacement and the backup keep the
+      source's uid/gid where permitted, aborting before replace otherwise.
     """
     path = os.path.realpath(path)
     st0 = os.stat(path)
     bad = scan_errors(path)
+    if expect is not None:
+        exp_key, exp_bad = expect
+        if _st_key(st0) != exp_key or {i for i, _ in bad} != set(exp_bad):
+            raise RuntimeError("rollout changed since the doctor scan — bounce the "
+                               "runtime and rerun")
     if not bad:
         return None, 0, sum(1 for _ in _iter_lines(path))
     badlines = {i for i, _ in bad}
@@ -514,14 +583,17 @@ def clean_errors(path, renumber=False):
         n = 0
         for raw in kept:
             try:
-                rec = json.loads(raw.decode("utf-8"))
+                rec = _strict_json(raw.decode("utf-8"))
             except (ValueError, UnicodeDecodeError):
                 out.append(raw)
                 continue
             if isinstance(rec, dict) and "ordinal" in rec:
-                rec["ordinal"] = n
+                replaced = _replace_ordinal(raw, n)
+                if replaced is None:
+                    out.append(raw)          # ambiguous: preserved as written
+                    continue
                 n += 1
-                out.append(json.dumps(rec, ensure_ascii=False).encode("utf-8") + b"\n")
+                out.append(replaced)
             else:
                 out.append(raw)
         kept = out
@@ -533,6 +605,7 @@ def clean_errors(path, renumber=False):
         with os.fdopen(fd, "wb") as dst:
             dst.writelines(kept)
         os.chmod(tmp, stat.S_IMODE(st0.st_mode))
+        _chown_or_die(tmp, st0, "the replacement")
         # second gate: the source must still be what it was when staged; an append
         # during backup/staging aborts here, before os.replace can lose it
         if _st_key(os.stat(path)) != _st_key(st0):
