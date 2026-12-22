@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import stat
+import tempfile
 import time
 
 from . import protocol as P
@@ -353,6 +354,16 @@ def stats(tid, path=None):
             "span": [first_ts, last_ts]}
 
 
+def _iter_lines(path):
+    """(lineno, raw_bytes) — the ONE line shape scanning, counting and removal share:
+    binary, split on LF only. Text mode's universal newlines also split a lone CR, so
+    a scan in text mode and a removal in binary mode disagree about which line number
+    holds what, and cleanup can delete the record next door (review 22.12 round 2)."""
+    with open(path, "rb") as fh:
+        for i, raw in enumerate(fh, 1):
+            yield i, raw
+
+
 def scan_errors(path):
     """(lineno, record) for every JSONL record whose payload carries a real `error`.
 
@@ -364,23 +375,28 @@ def scan_errors(path):
     Review 22.12 (cgpt, PR #1): the `error` value must be truthy — a producer that
     serialises an absent optional error as `"error": null` is not an offender and must
     not be deleted. Records that parse to a JSON scalar (not an object) are skipped,
-    not crashes.
+    not crashes. Lines that do not decode strictly are skipped too: they are torn,
+    reported by count_torn, and never removable (round 2 — replacement-decoding could
+    turn an invalid-UTF-8 line into parseable JSON and doctor would delete it).
     """
     out = []
-    with open(path, encoding="utf-8", errors="replace") as fh:
-        for i, line in enumerate(fh, 1):
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rec = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(rec, dict):
-                continue
-            pl = rec.get("payload")
-            if isinstance(pl, dict) and pl.get("error"):
-                out.append((i, rec))
+    for i, raw in _iter_lines(path):
+        s = raw.strip()
+        if not s:
+            continue
+        try:
+            text = s.decode("utf-8")            # strict: invalid UTF-8 is torn, not data
+        except UnicodeDecodeError:
+            continue
+        try:
+            rec = json.loads(text)
+        except ValueError:
+            continue
+        if not isinstance(rec, dict):
+            continue
+        pl = rec.get("payload")
+        if isinstance(pl, dict) and pl.get("error"):
+            out.append((i, rec))
     return out
 
 
@@ -412,21 +428,51 @@ def error_brief(rec):
 
 
 def count_torn(path):
-    """Lines that are not valid JSON (torn writes). Reported, never removed."""
+    """Lines that are not valid JSON — torn writes, invalid UTF-8 included. Reported,
+    never removed. Round 2: the decode is strict, so a line with a raw 0xff inside it
+    counts as torn instead of silently parsing through replacement characters."""
     n = 0
-    for line in open(path, encoding="utf-8", errors="replace"):
-        line = line.strip()
-        if not line:
+    for _i, raw in _iter_lines(path):
+        s = raw.strip()
+        if not s:
             continue
         try:
-            json.loads(line)
-        except ValueError:
+            json.loads(s.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
             n += 1
     return n
 
 
 def _st_key(st):
     return (st.st_size, st.st_mtime_ns)
+
+
+def _refuse_if_changed(path, st0, note):
+    if _st_key(os.stat(path)) != _st_key(st0):
+        raise RuntimeError("rollout changed while doctor worked (%s) — bounce the "
+                           "runtime and rerun" % note)
+
+
+def _make_backup(path, st0):
+    """Exclusive backup for the pre-cleanup state. O_CREAT|O_EXCL so a same-second
+    cleanup cannot overwrite the previous backup, created 0600 so a private rollout's
+    copy is never world-readable mid-copy (shutil.copy2 copies first and chmods after
+    — a 0600 file had a 0644 window), then mode+mtime set to the source's
+    (review 22.12 round 2)."""
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    base = str(path) + ".bkp-" + stamp
+    for n in range(100):
+        cand = base if n == 0 else "%s-%d" % (base, n)
+        try:
+            fd = os.open(cand, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            continue
+        with os.fdopen(fd, "wb") as dst, open(path, "rb") as src:
+            shutil.copyfileobj(src, dst)
+        os.chmod(cand, stat.S_IMODE(st0.st_mode))
+        os.utime(cand, ns=(st0.st_atime_ns, st0.st_mtime_ns))
+        return cand
+    raise RuntimeError("cannot create a unique backup for %s" % path)
 
 
 def clean_errors(path, renumber=False):
@@ -436,30 +482,33 @@ def clean_errors(path, renumber=False):
     sequence — the shape the 21.12 medal rollout was left in by a manual cleanup that the
     runtime then resumed from for hours without complaint. Deletion alone leaves a gap in
     the ordinal sequence; contiguity is the only resume-safety claim we can evidence. The
-    counter advances only when an ordinal is actually assigned (review 22.12): blank, torn
-    and ordinal-less lines pass through and consume no number.
+    counter advances only when an ordinal is actually assigned: blank, torn and
+    ordinal-less lines pass through and consume no number.
 
-    Review 22.12 (cgpt, PR #1), the other guarantees:
-    - surviving lines are written back as raw bytes: they never round-trip through
-      `errors="replace"`, so a torn line doctor promises to keep is never mutated (a
-      truncated multibyte char stays truncated, it does not become U+FFFD);
+    Review 22.12 (cgpt, PR #1) and its round 2, the guarantees:
+    - one line shape everywhere (_iter_lines: binary, LF-split), so scan and removal
+      cannot disagree about what line number N is;
+    - surviving lines are raw bytes end to end: a torn line doctor promises to keep is
+      never mutated (no errors="replace" round-trip, no U+FFFD), and invalid UTF-8 is
+      torn, never removable;
     - the replacement carries the original file's permissions (a 0600 rollout does not
       become 0644 under a 022 umask);
-    - a source that changes size or mtime while the cleanup runs (a live runtime
-      appending) aborts with RuntimeError before anything is written — bounce the
-      runtime first. The check cannot close the last instant before os.replace;
-      stopping the writer stays the contract, this catches the realistic case.
+    - the staging file is unique (mkstemp, O_EXCL, 0600) and removed on failure — a
+      predictable .doctor-tmp could be truncated or shared by two concurrent doctors;
+    - the source is revalidated twice (before staging and again immediately before
+      os.replace): a runtime appending mid-cleanup aborts the cleanup instead of having
+      its records silently replaced away. Stopping the writer stays the contract — the
+      gates shrink the window, they do not close the last instant;
+    - a symlink path cleans its TARGET, never the link itself (os.replace would
+      otherwise sever the link and report success).
     """
+    path = os.path.realpath(path)
     st0 = os.stat(path)
     bad = scan_errors(path)
     if not bad:
-        return None, 0, sum(1 for _ in open(path, "rb"))
+        return None, 0, sum(1 for _ in _iter_lines(path))
     badlines = {i for i, _ in bad}
-    kept = []
-    with open(path, "rb") as src:
-        for i, raw in enumerate(src, 1):
-            if i not in badlines:
-                kept.append(raw)
+    kept = [raw for i, raw in _iter_lines(path) if i not in badlines]
     if renumber:
         out = []
         n = 0
@@ -476,16 +525,26 @@ def clean_errors(path, renumber=False):
             else:
                 out.append(raw)
         kept = out
-    if _st_key(os.stat(path)) != _st_key(st0):
-        raise RuntimeError("rollout changed while doctor read it (runtime still writing?): "
-                           "file untouched, no backup taken — bounce the runtime and rerun")
-    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    backup = str(path) + ".bkp-" + stamp
-    shutil.copy2(path, backup)
-    tmp = str(path) + ".doctor-tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "wb") as dst:
-        dst.writelines(kept)
-    os.chmod(tmp, stat.S_IMODE(st0.st_mode))
-    os.replace(tmp, path)
+    _refuse_if_changed(path, st0, "before staging: no backup taken, file untouched")
+    backup = _make_backup(path, st0)
+    fd, tmp = tempfile.mkstemp(prefix=".doctor-", suffix=".tmp",
+                               dir=os.path.dirname(path) or ".")
+    try:
+        with os.fdopen(fd, "wb") as dst:
+            dst.writelines(kept)
+        os.chmod(tmp, stat.S_IMODE(st0.st_mode))
+        # second gate: the source must still be what it was when staged; an append
+        # during backup/staging aborts here, before os.replace can lose it
+        if _st_key(os.stat(path)) != _st_key(st0):
+            os.unlink(tmp)
+            raise RuntimeError("rollout changed during staging — replacement skipped, "
+                               "rollout untouched, backup kept at %s: bounce the runtime "
+                               "and rerun" % backup)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
     return backup, len(bad), len(kept)

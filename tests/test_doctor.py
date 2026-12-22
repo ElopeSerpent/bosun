@@ -156,3 +156,80 @@ def test_concurrent_change_aborts(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         R.clean_errors(f)
     assert f.read_text() == before                       # untouched, no backup taken
+
+
+# --- review 22.12 round 2 (cgpt re-review of the fixed branch): regressions ----------
+
+def test_cr_line_does_not_shift_deletions(tmp_path):
+    """P1: one line shape for scan and removal — a lone CR must not split a line in
+    the scanner only, or cleanup deletes the record next door."""
+    good = json.dumps({"timestamp": "t2", "ordinal": 1, "type": "event_msg",
+                       "payload": {"type": "b"}}).encode()
+    f = tmp_path / "rollout-cr.jsonl"
+    f.write_bytes(b'{}\r \n' + json.dumps(_err()).encode() + b"\n" + good + b"\n")
+    assert [i for i, _ in R.scan_errors(f)] == [2]        # LF-split: the CR line is one
+    backup, removed, kept = R.clean_errors(f)
+    assert (removed, kept) == (1, 2)
+    data = f.read_bytes()
+    assert b"task_complete" not in data and good + b"\n" in data
+
+
+def test_invalid_utf8_is_torn_not_deleted(tmp_path):
+    """P2: strict decode — a raw 0xff line is torn (reported, preserved), never an
+    offender that replacement-decoding would make parseable and doctor would delete."""
+    bad_utf8 = b'{"payload": {"type": "task_complete", "error": {"message": "\xff"}}}\n'
+    f = tmp_path / "rollout-ff.jsonl"
+    f.write_bytes(json.dumps(_err()).encode() + b"\n" + bad_utf8)
+    assert R.count_torn(f) == 1
+    assert [i for i, _ in R.scan_errors(f)] == [1]        # only the real error
+    backup, removed, kept = R.clean_errors(f)
+    assert bad_utf8 in f.read_bytes()                     # byte-identical survivor
+
+
+def test_symlink_target_is_cleaned(tmp_path):
+    """P2: a symlink path cleans its target; os.replace must not sever the link."""
+    real = tmp_path / "rollout-real.jsonl"
+    real.write_text(json.dumps(_err()) + "\n" + json.dumps({"ok": 1}) + "\n")
+    link = tmp_path / "rollout-link.jsonl"
+    link.symlink_to(real)
+    backup, removed, kept = R.clean_errors(str(link))
+    assert removed == 1 and R.scan_errors(real) == []
+    assert link.is_symlink() and link.resolve() == real.resolve()
+    assert backup.startswith(str(real))
+
+
+def test_predictable_tmp_not_clobbered(tmp_path):
+    """P1: staging uses a unique mkstemp file — a pre-existing .doctor-tmp path is
+    not truncated, and two concurrent doctors cannot share an inode."""
+    f = tmp_path / "rollout-t2.jsonl"
+    f.write_text(json.dumps(_err()) + "\n" + json.dumps({"ok": 1}) + "\n")
+    squat = tmp_path / (f.name + ".doctor-tmp")
+    squat.write_text("do not clobber")
+    R.clean_errors(f)
+    assert squat.read_text() == "do not clobber"
+    assert R.scan_errors(f) == []
+
+
+def test_change_during_staging_aborts(tmp_path, monkeypatch):
+    """P1: the second gate — a source that changes while the replacement is staged
+    aborts before os.replace; the rollout is untouched, the backup kept, no tmp left."""
+    f = tmp_path / "rollout-t3.jsonl"
+    before = json.dumps(_err()) + "\n" + json.dumps({"ok": 1}) + "\n"
+    f.write_text(before)
+    real_stat = os.stat
+    calls = []
+
+    def fake_stat(p, *a, **k):
+        st = real_stat(p)
+        calls.append(1)
+        if len(calls) <= 2:                    # st0 + first gate: unchanged
+            return st
+        return SimpleNamespace(st_size=st.st_size + 1, st_mtime_ns=st.st_mtime_ns + 10 ** 6)
+
+    monkeypatch.setattr(R.os, "stat", fake_stat)
+    with pytest.raises(RuntimeError):
+        R.clean_errors(f)
+    assert f.read_text() == before
+    assert not list(tmp_path.glob(".doctor-*"))           # staging file removed
+    backups = list(tmp_path.glob("*.bkp-*"))
+    assert len(backups) == 1 and backups[0].read_text() == before
