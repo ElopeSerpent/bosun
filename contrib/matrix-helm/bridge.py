@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Receive Matrix room messages and pass them to bouy over stdin.
+"""Receive Matrix room messages and pass them to helm over stdin.
 
 Who wakes me (Andre, 20.12): MATRIX_ROOM is the room this bridge watched before and keeps
 its old behaviour — every message from an allowed sender. MATRIX_ROOMS names further rooms;
@@ -30,7 +30,7 @@ if legacy:
     always.add(legacy)
 own = env["MATRIX_SELF"]
 allowed = {s.strip() for s in env["MATRIX_SENDERS"].split(",")}
-target = env.get("BOUY_THREAD", "assistant")
+target = env.get("HELM_THREAD", "assistant")
 dry = env.get("DRY_RUN", "1") != "0"
 mention_required = env.get("MATRIX_MENTION_REQUIRED", "1") != "0"
 homeserver = env.get("MATRIX_HOMESERVER", "https://matrix.serpentina.net")
@@ -41,10 +41,10 @@ if not rooms or _bad:
     # and silently mean "watch nothing". Fail at startup instead, naming the offender.
     raise SystemExit("Check MATRIX_ROOM and MATRIX_ROOMS; unusable room id(s): %s" % ", ".join(_bad))
 if not own.startswith("@") or not target or target.startswith("-"):
-    raise SystemExit("Check MATRIX_SELF and BOUY_THREAD")
+    raise SystemExit("Check MATRIX_SELF and HELM_THREAD")
 listen = [env["MATRIX_BIN"], "--credentials", str(root / "credentials.json"),
           "--store", str(root / "store"), "--output", "json", "--listen", "forever"]
-send = [env["BOUY_PYTHON"], env["BOUY_SCRIPT"], "send-message", target, "-"]
+send = [env["HELM_PYTHON"], env["HELM_SCRIPT"], "send-message", target, "-"]
 dbfile = root / "queue.sqlite"
 ready = threading.Event()
 _dm_cache = {}
@@ -157,7 +157,7 @@ def deliver():
         with db:
             db.execute("UPDATE events SET payload=NULL, delivered=? WHERE id=?", (time.time(), eid))
             db.execute("DELETE FROM events WHERE delivered < ?", (time.time() - 7*86400,))
-        print("Accepted by bouy", flush=True)
+        print("Accepted by helm", flush=True)
 
 
 def receive(proc):
@@ -192,7 +192,7 @@ if __name__ == "__main__":
                    "(id TEXT PRIMARY KEY, payload TEXT, reason TEXT)")
     print("Starting Matrix listener", "(dry run)" if dry else "(delivery enabled)",
           "| rooms:", len(rooms), "| mention-free:", sorted(always) or "-", flush=True)
-    child_env = {k: v for k, v in env.items() if not k.startswith("BOUY_")}
+    child_env = {k: v for k, v in env.items() if not k.startswith("HELM_")}
     with subprocess.Popen(listen, stdout=subprocess.PIPE, env=child_env) as proc:
         try:
             threading.Thread(target=receive, args=(proc,), daemon=True).start()

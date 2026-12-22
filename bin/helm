@@ -3,11 +3,11 @@
 # requires-python = ">=3.10"
 # dependencies = ["websockets>=15,<17"]
 # ///
-"""Codex app-server client. Local context reads require the sibling bosun package. Run bouy.py -h for usage.
+"""Codex app-server client. Local context reads require the sibling bosun package. Run helm.py -h for usage.
 
-Set BOUY_REMOTE and BOUY_WS_TOKEN_PATH or pass the corresponding options.
+Set HELM_REMOTE and HELM_WS_TOKEN_PATH or pass the corresponding options.
 Use a capability token or already signed bearer token. Use wss or an SSH
-tunnel off-host. Marker records live in $CODEX_HOME/.bouy (JSON lines).
+tunnel off-host. Marker records live in $CODEX_HOME/.helm (JSON lines).
 
 Listings are newest first. 0 means latest, -1 previous, etc. Exact IDs win.
 Fork and revert KEEP the selected turn/item. Revert changes conversation
@@ -25,18 +25,18 @@ items may be invisible in listings. A revert consumes a mid-turn marker.
 Revert and injection are separate RPCs. Failure can leave a partial result.
 
 Examples:
-  bouy.py list-threads -N 5
-  bouy.py list-turns my-thread -N 3 --offset 1
-  bouy.py list-items my-thread agentMessage
-  bouy.py drop my-thread before-review
-  bouy.py fork-at before-review "Read artifact.md" --run
-  bouy.py revert-to before-review --backup
-  bouy.py send-message my-thread < prompt.txt
-  bouy get-context my-thread --dump
-  bouy set-context my-thread brief "Keep CLI flags." --dry-run
-  bouy set-context my-thread handover --file HANDOVER.md --message "Continue."
-  bouy set-config history.include_last_user_turns 15
-  bouy get-config history.include_last_user_turns
+  helm.py list-threads -N 5
+  helm.py list-turns my-thread -N 3 --offset 1
+  helm.py list-items my-thread agentMessage
+  helm.py drop my-thread before-review
+  helm.py fork-at before-review "Read artifact.md" --run
+  helm.py revert-to before-review --backup
+  helm.py send-message my-thread < prompt.txt
+  helm get-context my-thread --dump
+  helm set-context my-thread brief "Keep CLI flags." --dry-run
+  helm set-context my-thread handover --file HANDOVER.md --message "Continue."
+  helm set-config history.include_last_user_turns 15
+  helm get-config history.include_last_user_turns
 
 set-context starts a model turn when idle. Active turns require --message
 to steer. It merges the local rollout's recorded additionalContext keys.
@@ -68,7 +68,7 @@ except ImportError:
     sys.exit("Install with python3 -m pip install 'websockets>=15,<17'")
 
 HOME = Path(os.environ.get("CODEX_HOME") or "~/.codex").expanduser()
-MARKS = HOME / ".bouy"
+MARKS = HOME / ".helm"
 
 
 def check(ok, reason):
@@ -145,8 +145,8 @@ def args():
             sub.add_argument("--run", action="store_true")
             sub.add_argument("action", nargs="?", choices=["run"], help="alias for --run after message")
     a = p.parse_args()
-    for key, default in dict(remote=os.getenv("BOUY_REMOTE", "ws://127.0.0.1:4500"),
-                             ws_token_path=os.getenv("BOUY_WS_TOKEN_PATH"), timeout=60,
+    for key, default in dict(remote=os.getenv("HELM_REMOTE", "ws://127.0.0.1:4500"),
+                             ws_token_path=os.getenv("HELM_WS_TOKEN_PATH"), timeout=60,
                              backup=False, replay_prefix=False).items():
         if not hasattr(a, key):
             setattr(a, key, default)
@@ -211,7 +211,7 @@ class Client:
     def __init__(self, socket, timeout):
         self.socket, self.timeout = socket, timeout
         self.ids = count(1)
-        self.call("initialize", clientInfo=dict(name="bouy", version="1.0"),
+        self.call("initialize", clientInfo=dict(name="helm", version="1.0"),
                   capabilities=dict(experimentalApi=True))
         self.send(method="initialized")
 
@@ -565,6 +565,6 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         sys.exit(130)
     except TimeoutError:
-        sys.exit("bouy: timeout, check thread state before retrying")
+        sys.exit("helm: timeout, check thread state before retrying")
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, WebSocketException) as exc:
-        sys.exit(f"bouy: {exc}")
+        sys.exit(f"helm: {exc}")

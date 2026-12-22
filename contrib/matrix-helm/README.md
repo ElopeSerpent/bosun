@@ -6,13 +6,13 @@ This one-way Debian 13 user service runs matrix-commander-rs continuously.
 The Rust client's forever mode listens across joined rooms. The bridge checks
 the exact internal room ID, excludes the listener account and checks the
 sender before queuing anything. Each accepted message goes to
-`bouy send-message live -` on stdin. Bouy steers an active turn or
+`helm send-message live -` on stdin. Helm steers an active turn or
 resumes and starts an idle one. Nothing is posted back to Matrix.
 
 ## 1. Prepare the user account
 
 Run these commands in Bash as the ordinary Linux user that can read the
-app-server token and run your existing bouy. Use a dedicated Matrix
+app-server token and run your existing helm. Use a dedicated Matrix
 account invited only to the desired room. Choose a room whose members
 are allowed to send information into the model and its stored history.
 A prompt label cannot enforce permissions. Restrict the live thread's
@@ -34,26 +34,26 @@ matrix-commander-rs --version
 ```
 
 Unpack the archive, then install the files from the extracted directory.
-The existing bouy remains in place.
+The existing helm remains in place.
 
 ```bash
-unzip matrix-bouy.zip
-cd matrix-bouy
+unzip matrix-helm.zip
+cd matrix-helm
 umask 077
-base="$HOME/.local/share/matrix-bouy"
-conf="$HOME/.config/matrix-bouy"
+base="$HOME/.local/share/matrix-helm"
+conf="$HOME/.config/matrix-helm"
 units="$HOME/.config/systemd/user"
 install -d -m 700 "$base" "$conf"
 mkdir -p "$units"
 install -m 600 bridge.py "$base/"
-install -m 644 matrix-bouy.service "$units/"
+install -m 644 matrix-helm.service "$units/"
 test -e "$conf/bridge.env" || install -m 600 bridge.env "$conf/"
 python3 -m venv "$base/venv"
 "$base/venv/bin/python" -m pip install 'websockets>=15,<17'
 ```
 
-If you already run bouy in a venv, skip the last two commands and set
-BOUY_PYTHON to that venv's absolute Python path.
+If you already run helm in a venv, skip the last two commands and set
+HELM_PYTHON to that venv's absolute Python path.
 
 ## 2. Authenticate once
 
@@ -66,7 +66,7 @@ room='!replace:example.org'
 account='@relay:example.org'
 mc=( "$(command -v matrix-commander-rs)" --credentials "$base/credentials.json" --store "$base/store" )
 "${mc[@]}" --login password --homeserver https://matrix.example.org \
-    --user-login "$account" --device matrix-bouy --room-default "$room"
+    --user-login "$account" --device matrix-helm --room-default "$room"
 "${mc[@]}" --room-join "$room"
 ```
 
@@ -101,29 +101,29 @@ The service does not read your shell profile.
 | MATRIX_ROOM | Exact room ID from step 2 |
 | MATRIX_SELF | Full Matrix ID of the listener account |
 | MATRIX_SENDERS | Comma-separated full sender IDs, or '*' for every other member |
-| BOUY_SCRIPT | Absolute path of your existing bouy |
-| BOUY_PYTHON | Python interpreter with websockets installed |
-| BOUY_REMOTE | Existing app-server WebSocket URL. Use loopback, an SSH tunnel or wss for a remote server |
-| BOUY_WS_TOKEN_PATH | File containing the same bearer token you use with bouy |
-| BOUY_THREAD | live, or the exact thread UUID if names collide |
+| HELM_SCRIPT | Absolute path of your existing helm |
+| HELM_PYTHON | Python interpreter with websockets installed |
+| HELM_REMOTE | Existing app-server WebSocket URL. Use loopback, an SSH tunnel or wss for a remote server |
+| HELM_WS_TOKEN_PATH | File containing the same bearer token you use with helm |
+| HELM_THREAD | live, or the exact thread UUID if names collide |
 | DRY_RUN | Keep 1 for the first test. Only 0 enables delivery |
 
-Keep exactly one thread named live. From your normal working bouy shell,
+Keep exactly one thread named live. From your normal working helm shell,
 check it using the same endpoint and token. Substitute your usual invocation.
 
 ```bash
-bouy list-turns live -N 1
+helm list-turns live -N 1
 # If needed, rename the intended existing thread first
-# bouy rename THREAD_UUID live
+# helm rename THREAD_UUID live
 ```
 
 ## 4. Check routing before enabling delivery
 
 ```bash
-systemd-analyze --user verify "$units/matrix-bouy.service"
+systemd-analyze --user verify "$units/matrix-helm.service"
 systemctl --user daemon-reload
-systemctl --user start matrix-bouy.service
-journalctl --user -u matrix-bouy.service -f
+systemctl --user start matrix-helm.service
+journalctl --user -u matrix-helm.service -f
 ```
 
 Send a fresh message from an allowed account in the target room.
@@ -133,12 +133,12 @@ Ctrl+C exits the journal viewer. Then edit DRY_RUN to 0 and restart.
 
 ```bash
 nano "$conf/bridge.env"
-systemctl --user enable matrix-bouy.service
-systemctl --user restart matrix-bouy.service
-journalctl --user -u matrix-bouy.service -f
+systemctl --user enable matrix-helm.service
+systemctl --user restart matrix-helm.service
+journalctl --user -u matrix-helm.service -f
 ```
 
-Send a new test message. Look for “Accepted by bouy” and inspect live.
+Send a new test message. Look for “Accepted by helm” and inspect live.
 Success indicates RPC acceptance. Qwen may still be generating an answer.
 To run before login and after logout, enable
 [lingering](https://manpages.debian.org/trixie/systemd/loginctl.1.en.html)
@@ -155,7 +155,7 @@ sudo loginctl enable-linger "$(id -un)"
   download media or relay reactions, typing, receipts or membership changes.
   The Rust client can emit flattened JSON. Standard m.room.message
   envelopes are also accepted.
-- The queue at ~/.local/share/matrix-bouy/queue.sqlite stores pending
+- The queue at ~/.local/share/matrix-helm/queue.sqlite stores pending
   plaintext. Successful delivery clears the payload logically and retains
   IDs for deduplication for about seven days, pruned on successful sends.
   Treat the entire directory as sensitive. The model rollout also stores
@@ -176,9 +176,9 @@ sudo loginctl enable-linger "$(id -un)"
   Ctrl+C before starting the service again.
 
 ```bash
-systemctl --user stop matrix-bouy.service
+systemctl --user stop matrix-helm.service
 "${mc[@]}" --output json --listen forever
-systemctl --user start matrix-bouy.service
+systemctl --user start matrix-helm.service
 ```
 
 For delivery errors check the journal, the token path, the configured
@@ -186,7 +186,7 @@ Python interpreter, and whether a fork duplicated the name live.
 To disable the relay without deleting session keys or queued messages run
 
 ```bash
-systemctl --user disable --now matrix-bouy.service
+systemctl --user disable --now matrix-helm.service
 ```
 
 [Listener source](https://docs.rs/crate/matrix-commander/latest/source/src/listen.rs)
@@ -203,11 +203,12 @@ systemctl --user disable --now matrix-bouy.service
   production room switch (plaintext -> E2EE DM) worked only because the device had
   been verified in the meantime; a device that has never been verified may never
   receive the room keys.
-- **Failure signature - renamed bouy.** After bouy moved to `~/.local/bin/bouy`,
-  a stale `BOUY_SCRIPT` produced a silent storm: `Delivery failed, retrying in 15
-  seconds: CalledProcessError` and the can't-open-file line naming the old path.
-  The service stays `active` while delivering nothing; trust the journal, not
-  `is-active`.
+- **Failure signature - renamed tool.** Observed 13.12 when `bouy` (the tool, now
+  named `helm`) moved to `~/.local/bin/bouy`: a stale `BOUY_SCRIPT` produced a
+  silent storm: `Delivery failed, retrying in 15 seconds: CalledProcessError` and
+  the can't-open-file line naming the old path. The service stays `active` while
+  delivering nothing; trust the journal, not `is-active`. Any rename re-arms this:
+  every `*_SCRIPT` env pointing at an old name must move with it.
 - **Do not wait for a Matrix message inside a model turn.** An inbound message
   steers the live thread when it arrives, or wakes the next thread when none is
   live; the queue holds a week. A window that sits in-turn waiting for one holds

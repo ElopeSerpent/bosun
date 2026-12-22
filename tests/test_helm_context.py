@@ -1,4 +1,4 @@
-"""Offline context checks using the real bouy parser and a recording RPC transport."""
+"""Offline context checks using the real helm parser and a recording RPC transport."""
 import io
 import json
 import runpy
@@ -9,7 +9,7 @@ import pytest
 
 from bosun.rollout import additional_context
 
-BOUY = Path(__file__).resolve().parents[1] / "bin" / "bouy"
+HELM = Path(__file__).resolve().parents[1] / "bin" / "helm"
 
 
 def world(patch, full=False):
@@ -67,7 +67,7 @@ def test_unknown_or_incomplete_state(tmp_path):
 
 def test_cli_merge_preview_and_steer(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
-    b = runpy.run_path(str(BOUY))
+    b = runpy.run_path(str(HELM))
     path = tmp_path / "rollout-tid.jsonl"
     write(path, output("brief", "original"), world({"brief": ["hash", "fco_brief"]}))
     thread = dict(path=str(path), id="tid", status=dict(type="idle"))
@@ -78,7 +78,7 @@ def test_cli_merge_preview_and_steer(tmp_path, monkeypatch, capsys):
     client.turns = lambda *args: iter([dict(id="turn", status="inProgress")])
 
     def invoke(cmd, *args):
-        monkeypatch.setattr(sys, "argv", ["bouy", cmd, "tid", *args])
+        monkeypatch.setattr(sys, "argv", ["helm", cmd, "tid", *args])
         b["context_command"](client, b["args"](), "tid")
         return capsys.readouterr().out
 

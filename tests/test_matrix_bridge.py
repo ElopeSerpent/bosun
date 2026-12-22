@@ -4,7 +4,7 @@ import json
 import importlib.util
 from pathlib import Path
 
-BRIDGE = Path(__file__).resolve().parents[1] / "contrib" / "matrix-bouy" / "bridge.py"
+BRIDGE = Path(__file__).resolve().parents[1] / "contrib" / "matrix-helm" / "bridge.py"
 GROUP = "!group-room-id0000:serpentina.net"
 LEGACY = "!legacy-room-id0000:serpentina.net"
 DM = "!dm-room-id0000:serpentina.net"
@@ -16,8 +16,8 @@ SEBASTIAN = "@sebastian:serpentina.net"
 
 def load(monkeypatch, dm_rooms=()):
     monkeypatch.setenv("MATRIX_BIN", "/bin/true")
-    monkeypatch.setenv("BOUY_PYTHON", "/bin/true")
-    monkeypatch.setenv("BOUY_SCRIPT", "/bin/true")
+    monkeypatch.setenv("HELM_PYTHON", "/bin/true")
+    monkeypatch.setenv("HELM_SCRIPT", "/bin/true")
     monkeypatch.setenv("MATRIX_SELF", ME)
     monkeypatch.setenv("MATRIX_SENDERS", ANDRE + "," + JOHANNES)
     monkeypatch.setenv("MATRIX_ROOM", LEGACY)

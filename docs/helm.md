@@ -22,7 +22,7 @@ Bonus but not hard requirement: --backup If thread is local for fork and revert 
 
 
 Idea behind it:
-<skill bouy>call bouy drop before you expect more then 20k input. you return to that same marker anytime by invoking the bouy revert-to tool with the id of your marker, a summary of an artifact and a filepath to the artifact.</skill>
+<skill helm>call helm drop before you expect more then 20k input. you return to that same marker anytime by invoking the helm revert-to tool with the id of your marker, a summary of an artifact and a filepath to the artifact.</skill>
 
 An agent has a nice context, full of useful tool kowledge and project knowledge, but then the inevitable prompt of dread arrives:
 - Monkey: Hey look at this github issue does it apply here?: github url.
@@ -46,23 +46,23 @@ Fork works similar but that way the history of the work is also saved in rollout
 
 ## Additional context
 
-[Open the captured JSON](bouy-context-dump.json) to compare a Bouy request preview, rollout records and the model-facing Responses input. These excerpts come from two isolated Codex 0.177.4 app-server runs using a local mock model. Only the relevant items and world-state changes are included.
+[Open the captured JSON](helm-context-dump.json) to compare a Helm request preview, rollout records and the model-facing Responses input. These excerpts come from two isolated Codex 0.177.4 app-server runs using a local mock model. Only the relevant items and world-state changes are included.
 
-Run the repository's `bin/bouy` with its sibling `bosun` package available. The read and preview commands below do not start a turn.
+Run the repository's `bin/helm` with its sibling `bosun` package available. The read and preview commands below do not start a turn.
 
 ```sh
-bin/bouy get-context my-thread --dump
-bin/bouy get-context my-thread handover
-bin/bouy set-context my-thread handover --file HANDOVER.md --dry-run
+bin/helm get-context my-thread --dump
+bin/helm get-context my-thread handover
+bin/helm set-context my-thread handover --file HANDOVER.md --dry-run
 ```
 
 **Writing starts a model turn on an idle thread**, even with no user message. On an active thread use `--message` to steer. There is no separate context mutation RPC. A successful write means the server accepted the request. Wait for delivery before another update because the read and write are separate operations.
 
 ```sh
-bin/bouy set-context my-thread brief "Keep CLI flags."
-bin/bouy set-context my-thread handover --file HANDOVER.md --message "Continue."
-printf '%s' "Run tests." | bin/bouy set-context my-thread handover -
-bin/bouy set-context my-thread brief --delete
+bin/helm set-context my-thread brief "Keep CLI flags."
+bin/helm set-context my-thread handover --file HANDOVER.md --message "Continue."
+printf '%s' "Run tests." | bin/helm set-context my-thread handover -
+bin/helm set-context my-thread brief --delete
 ```
 
 Each write supplies the **whole** `additionalContext` map. If `brief` is active, adding `handover` sends both keys. The rollout records just the change in a partial `world_state`. Each key maps to a fingerprint and a response item ID. The ID links to the actual text. With `features.untrusted_as_tool_output` enabled, the model sees a named `agent` function output — and on llama.cpp's `/v1/responses` that item (`call_id: null`, `additional_context.rs:60-72`) is rejected on the following request: `400 "Cannot determine type of 'item'"` (measured 14.12). Use `--kind application`, or run with the feature off. With it disabled the model sees a user message such as `<external_handover>Run tests.</external_handover>`. Deleting `brief` removes its active reference. In the dump it still appears in that request and disappears after the next token-budget reset.

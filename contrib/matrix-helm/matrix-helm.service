@@ -4,9 +4,9 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=exec
-EnvironmentFile=%h/.config/matrix-bouy/bridge.env
-WorkingDirectory=%h/.local/share/matrix-bouy
-ExecStart=/usr/bin/python3 -u %h/.local/share/matrix-bouy/bridge.py
+EnvironmentFile=%h/.config/matrix-helm/bridge.env
+WorkingDirectory=%h/.local/share/matrix-helm
+ExecStart=/usr/bin/python3 -u %h/.local/share/matrix-helm/bridge.py
 Restart=always
 RestartSec=10
 TimeoutStopSec=10
