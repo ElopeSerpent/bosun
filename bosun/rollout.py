@@ -424,11 +424,14 @@ def error_brief(rec):
     else:
         msg = raw
     ts = rec.get("timestamp", "") if isinstance(rec, dict) else ""
-    # printable before anything is modified: a lone surrogate in a message (\ud800 is a
-    # legal JSON escape) would raise UnicodeEncodeError on print AFTER the cleanup ran
-    # and the backup path would go unreported (review 22.12 round 4)
-    msg = msg[:120].encode("utf-8", "backslashreplace").decode("utf-8")
-    return ts, pl.get("type", ""), code, msg
+    # printable before anything is modified: a lone surrogate (\ud800 is a legal JSON
+    # escape) in ANY rendered field would raise UnicodeEncodeError on print AFTER the
+    # cleanup ran and the backup path would go unreported (review 22.12 rounds 4-5)
+    def _printable(v):
+        if not isinstance(v, str):
+            return v
+        return v.encode("utf-8", "backslashreplace").decode("utf-8")
+    return _printable(ts), _printable(pl.get("type", "")), _printable(code), _printable(msg[:120])
 
 
 def count_torn(path):
@@ -507,13 +510,17 @@ def _make_backup(path, st0):
             fd = os.open(cand, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         except FileExistsError:
             continue
-        with os.fdopen(fd, "wb") as dst, open(path, "rb") as src:
-            shutil.copyfileobj(src, dst)
-        os.chmod(cand, stat.S_IMODE(st0.st_mode))
-        os.utime(cand, ns=(st0.st_atime_ns, st0.st_mtime_ns))
         try:
+            with os.fdopen(fd, "wb") as dst, open(path, "rb") as src:
+                shutil.copyfileobj(src, dst)
+            # ownership first, mode after: a 0640 source must not sit at its group
+            # mode under the wrong group while chown is still pending, and a failed
+            # copy (ENOSPC) must not leave a half backup under a normal .bkp- name
+            # (review 22.12 round 5)
             _chown_or_die(cand, st0, "the backup")
-        except RuntimeError:
+            os.chmod(cand, stat.S_IMODE(st0.st_mode))
+            os.utime(cand, ns=(st0.st_atime_ns, st0.st_mtime_ns))
+        except BaseException:
             try:
                 os.unlink(cand)
             except OSError:
@@ -551,10 +558,12 @@ def _ordinal_span(raw):
                 in_str = False
         elif c == 0x22:
             if _ORD_KEY.match(raw, i):
-                m = _ORD_VAL.match(raw, i + 9)
-                if depth == 1 and m:
-                    return (m.start(2), m.end(2))
-                return None
+                if depth == 1:
+                    m = _ORD_VAL.match(raw, i + 9)
+                    return (m.start(2), m.end(2)) if m else None
+                # a nested "ordinal" is payload data: skip its string and keep
+                # looking for the top-level key — member order must not decide
+                # whether renumbering works (review 22.12 round 5)
             in_str = True
         elif c in b"{[":
             depth += 1
@@ -598,7 +607,9 @@ def clean_errors(path, renumber=False, expect=None):
     - the source is revalidated twice (before staging and again immediately before
       os.replace): a runtime appending mid-cleanup aborts the cleanup instead of having
       its records silently replaced away. Stopping the writer stays the contract — the
-      gates shrink the window, they do not close the last instant;
+      gates shrink the window, they do not close the last instant, and a runtime holding
+      an open fd writes to the replaced inode even when both gates pass; the command
+      help and the README carry the precondition, not just the post-cleanup advice;
     - a symlink path cleans its TARGET, never the link itself (os.replace would
       otherwise sever the link and report success);
     - `expect` (from source_key + a scan_errors pass) ties the cleanup to the records
@@ -646,8 +657,10 @@ def clean_errors(path, renumber=False, expect=None):
     try:
         with os.fdopen(fd, "wb") as dst:
             dst.writelines(kept)
-        os.chmod(tmp, stat.S_IMODE(st0.st_mode))
+        # ownership first, mode after (round 5): the staging file is created 0600
+        # and must not pick up the source's group mode under the wrong group
         _chown_or_die(tmp, st0, "the replacement")
+        os.chmod(tmp, stat.S_IMODE(st0.st_mode))
         # second gate: the source must still be what it was when staged; an append
         # during backup/staging aborts here, before os.replace can lose it
         if _st_key(os.stat(path)) != _st_key(st0):

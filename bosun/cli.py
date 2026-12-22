@@ -420,7 +420,7 @@ def build_parser():
                             % P.DEFAULT_MAX_BYTES)
         p.set_defaults(fn=cmd_last, role=role)
     p = sub.add_parser("stats"); p.add_argument("thread"); p.set_defaults(fn=cmd_stats)
-    p = sub.add_parser("doctor", help="scan a rollout for error records, back it up, remove them"); p.add_argument("rollout"); p.add_argument("--dry-run", action="store_true"); p.add_argument("--renumber", action="store_true", help="renumber surviving ordinals 0..N-1 (contiguous = the shape the runtime provably resumed from)"); p.set_defaults(fn=cmd_doctor)
+    p = sub.add_parser("doctor", help="scan a rollout for error records, back it up, remove them — stop the runtime first: a writer holding the file open defeats even the guards"); p.add_argument("rollout"); p.add_argument("--dry-run", action="store_true"); p.add_argument("--renumber", action="store_true", help="renumber surviving ordinals 0..N-1 (contiguous = the shape the runtime provably resumed from)"); p.set_defaults(fn=cmd_doctor)
     return ap
 
 

@@ -379,3 +379,64 @@ def test_change_key_includes_identity(tmp_path):
     b.write_text("y" * 100)
     os.utime(b, ns=(os.stat(a).st_atime_ns, os.stat(a).st_mtime_ns))
     assert R.source_key(a) != R.source_key(b)       # different inodes, same size+mtime
+
+
+# --- review 22.12 round 5 (cgpt re-review of round-4 code): regressions ---------------
+
+def test_nested_first_ordinal_still_renumbered(tmp_path):
+    """P2: a nested "ordinal" BEFORE the top-level one must not stop the search —
+    renumbering may not depend on object member order."""
+    line = b'{"payload":{"ordinal":9,"type":"a"},"timestamp":"t1","ordinal":7}'
+    f = tmp_path / "rollout-n5.jsonl"
+    f.write_bytes(json.dumps(_err()).encode() + b"\n" + line + b"\n")
+    backup, removed, kept = R.clean_errors(f, renumber=True)
+    data = f.read_bytes()
+    assert b'"ordinal":0}' in data                   # top-level 7 -> 0
+    assert b'"ordinal":9' in data                    # nested: untouched
+
+
+def test_all_report_fields_printable(tmp_path):
+    """P2: ts/ptype/code carry whatever the record holds — a lone surrogate in any
+    of them must not crash printing after the cleanup."""
+    rec = {"timestamp": "\ud800t", "payload": {"type": "task_complete",
+           "error": {"message": "boom"}}}
+    for v in R.error_brief(rec):
+        if isinstance(v, str):
+            v.encode("utf-8")                        # would raise on a raw lone surrogate
+
+
+def test_failed_backup_copy_leaves_nothing(tmp_path, monkeypatch):
+    """P2: a copy failure (ENOSPC) must not leave a half backup under a normal
+    .bkp- name — the backup is complete-or-absent."""
+    f = tmp_path / "rollout-b5.jsonl"
+    f.write_text(json.dumps(_err()) + "\n" + json.dumps({"ok": 1}) + "\n")
+    before = f.read_text()
+
+    def boom(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(R.shutil, "copyfileobj", boom)
+    with pytest.raises(OSError):
+        R.clean_errors(f)
+    assert f.read_text() == before                   # rollout untouched
+    assert not list(tmp_path.glob("*.bkp-*"))        # no half backup
+
+
+def test_mode_applied_after_ownership(tmp_path, monkeypatch):
+    """P2: ownership is established while the file is still 0600; the source's mode
+    is only applied after — no group-readable window under the wrong group."""
+    f = tmp_path / "rollout-m5.jsonl"
+    f.write_text(json.dumps(_err()) + "\n" + json.dumps({"ok": 1}) + "\n")
+    src_mode = stat.S_IMODE(os.stat(f).st_mode)
+    real_chown = os.chown
+    modes_at_chown = []
+
+    def spy_chown(p, uid, gid, *a, **k):
+        modes_at_chown.append(stat.S_IMODE(os.stat(p).st_mode))
+        return real_chown(p, uid, gid, *a, **k)
+
+    monkeypatch.setattr(os, "chown", spy_chown)
+    backup, removed, kept = R.clean_errors(f)
+    assert modes_at_chown and all(m == 0o600 for m in modes_at_chown)
+    assert stat.S_IMODE(os.stat(f).st_mode) == src_mode      # mode still preserved
+    assert stat.S_IMODE(os.stat(backup).st_mode) == src_mode

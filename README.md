@@ -18,7 +18,7 @@ bosun grep "handover"                 # message text across the last five days
 bosun grep --tools --days 0 README.md # tool names and arguments across all dates
 bosun stats THREAD                    # requests, rollovers, token counts and tool calls
 bosun tail THREAD -n 2                # recent turns with capped user prompts
-bosun doctor ROLLOUT                  # scan for error records, back up, remove them
+bosun doctor ROLLOUT                  # scan for error records, back up, remove them — stop the runtime first
 bosun last-user THREAD                # latest user text, skipping harness injections
 bosun last-agent THREAD               # latest answer
 bosun --json threads --limit 1        # machine output
