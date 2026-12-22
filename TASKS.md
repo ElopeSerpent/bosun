@@ -96,3 +96,7 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
 - [ ] **C10 · retire the parents** — `support/appserver` and `support/recall` keep working until this
       covers them; then they become thin shims and the heartbeat switches over. Nothing is deleted while a
       caller still exists. `del`, not `rm`. Blocked: T3 (D5 decides whether the heartbeat can switch).
+- [ ] **C8 · tool-use and file-access statistics** — `grep --tools` already carries `by_tool` counts;
+      missing: per-file access statistics (read/write/edit paths) and a roll-up face. His pain, 22.12.
+- [ ] **C11 · live-turns face + contrib hooks** — obtain the last live turns from the app-server and ship a
+      contrib hook example that uses it, sanitized of personal parts. His pain, 22.12.
