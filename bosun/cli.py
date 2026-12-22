@@ -343,6 +343,9 @@ def cmd_doctor(a):
         print("doctor: no such file: %s" % path, file=sys.stderr)
         return 2
     bad = R.scan_errors(path)
+    torn = R.count_torn(path)
+    if torn:
+        print("doctor: %s: torn lines: %d (unparsable, reported not removed)" % (path, torn))
     if not bad:
         print("doctor: %s: no error records" % path)
         return 0
@@ -352,9 +355,9 @@ def cmd_doctor(a):
     if a.dry_run:
         print("doctor: %d offending record(s), file untouched (--dry-run)" % len(bad))
         return 0
-    backup, removed, kept = R.clean_errors(path)
-    print("doctor: backed up to %s; removed %d record(s); %d line(s) remain"
-          % (backup, removed, kept))
+    backup, removed, kept = R.clean_errors(path, renumber=a.renumber)
+    print("doctor: backed up to %s; removed %d record(s); %d line(s) remain%s"
+          % (backup, removed, kept, " (ordinals renumbered)" if a.renumber else ""))
     print("doctor: bounce the runtime before a cleaned rollout is re-read")
     return 0
 
@@ -396,7 +399,7 @@ def build_parser():
                             % P.DEFAULT_MAX_BYTES)
         p.set_defaults(fn=cmd_last, role=role)
     p = sub.add_parser("stats"); p.add_argument("thread"); p.set_defaults(fn=cmd_stats)
-    p = sub.add_parser("doctor", help="scan a rollout for error records, back it up, remove them"); p.add_argument("rollout"); p.add_argument("--dry-run", action="store_true"); p.set_defaults(fn=cmd_doctor)
+    p = sub.add_parser("doctor", help="scan a rollout for error records, back it up, remove them"); p.add_argument("rollout"); p.add_argument("--dry-run", action="store_true"); p.add_argument("--renumber", action="store_true", help="renumber surviving ordinals 0..N-1 (contiguous = the shape the runtime provably resumed from)"); p.set_defaults(fn=cmd_doctor)
     return ap
 
 

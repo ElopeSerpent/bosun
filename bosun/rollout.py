@@ -390,8 +390,28 @@ def error_brief(rec):
     return rec.get("timestamp", ""), pl.get("type", ""), code, msg[:120]
 
 
-def clean_errors(path):
-    """Back the file up, then remove the offending records from it. (backup, removed, kept)"""
+def count_torn(path):
+    """Lines that are not valid JSON (torn writes). Reported, never removed."""
+    n = 0
+    for line in open(path, encoding="utf-8", errors="replace"):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            json.loads(line)
+        except ValueError:
+            n += 1
+    return n
+
+
+def clean_errors(path, renumber=False):
+    """Back the file up, then remove the offending records from it. (backup, removed, kept)
+
+    renumber=True renumbers the surviving records' `ordinal` to 0..N-1, leaving a contiguous
+    sequence — the shape the 21.12 medal rollout was left in by a manual cleanup that the
+    runtime then resumed from for hours without complaint. Deletion alone leaves a gap in
+    the ordinal sequence; contiguity is the only resume-safety claim we can evidence.
+    """
     bad = scan_errors(path)
     total = sum(1 for _ in open(path, encoding="utf-8", errors="replace"))
     if not bad:
@@ -400,14 +420,28 @@ def clean_errors(path):
     backup = str(path) + ".bkp-" + stamp
     shutil.copy2(path, backup)
     badlines = {i for i, _ in bad}
-    kept = 0
-    tmp = str(path) + ".doctor-tmp"
-    with open(path, encoding="utf-8", errors="replace") as src, \
-         open(tmp, "w", encoding="utf-8") as dst:
+    kept = []
+    with open(path, encoding="utf-8", errors="replace") as src:
         for i, line in enumerate(src, 1):
-            if i in badlines:
+            if i not in badlines:
+                kept.append(line)
+    if renumber:
+        out = []
+        for n, line in enumerate(kept):
+            s = line.strip()
+            try:
+                rec = json.loads(s)
+            except ValueError:
+                out.append(line)
                 continue
-            dst.write(line)
-            kept += 1
+            if isinstance(rec, dict) and "ordinal" in rec:
+                rec["ordinal"] = n
+                out.append(json.dumps(rec, ensure_ascii=False) + "\n")
+            else:
+                out.append(line)
+        kept = out
+    tmp = str(path) + ".doctor-tmp"
+    with open(tmp, "w", encoding="utf-8") as dst:
+        dst.writelines(kept)
     os.replace(tmp, path)
-    return backup, len(bad), kept
+    return backup, len(bad), len(kept)
