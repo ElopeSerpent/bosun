@@ -110,6 +110,9 @@ A free result only covers the threads inspected.
 
 These are separate operations. Verify the target and set full thread and turn
 IDs before choosing one. Each command changes state.
+The offline gates never exercise these three and `make live-check` covers reads
+only — verify every effect with a second read; the live round-trip acceptance for
+`send`/`revert` is tracked in [TASKS.md](TASKS.md) (T4, C3).
 
 ```sh
 bin/bosun send "$THREAD" "Continue."
@@ -143,6 +146,9 @@ bin/helm revert-to before-review "Read artifact.md" --run
 marked item. Without `--run`, a supplied message is injected without starting a
 turn. Mid-turn reconstruction requires `--replay-prefix` and loses state.
 Never wait for the current turn to become idle from inside that turn.
+
+`revert` and `send-message` accept `--wait-idle SECONDS`: run the operation
+when the thread goes idle instead of polling from inside the running turn.
 
 ## Verify a change
 

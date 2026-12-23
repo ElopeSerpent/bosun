@@ -6,7 +6,7 @@ description: Use when querying or steering the running codex app-server and its 
 # bosun — the lens on your own record
 
 One CLI over the rollout log and the app-server: `~/.local/bin/bosun`, source `~/work/bosun`.
-Full agent-facing documentation with real samples: `docs/AGENTS.md` in that repo; every app-server
+Full agent-facing documentation with real samples: `README-AGENTS.md` in that repo; every app-server
 number with its command: `docs/PROTOCOL.md`; status discipline: `docs/RELEASE-BAR.md`.
 
 Standalone: `bosun threads` (cost sweep), `bosun grep <pat>` (cross-rollout recall).
