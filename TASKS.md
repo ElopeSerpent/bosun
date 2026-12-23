@@ -111,7 +111,7 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       (review-repo.log, 240 KB, in /home/cgpt/workspace/bosun; driver log DONE marker 13:01Z)
       filed 8 P1 + 14 P2 repo-wide. Not feature tickets: per RELEASE-BAR #2 each item needs its
       own closing test before code — pick one up, write the test, fix it, delete the item.
-      **Already fixed, closes on PR #1 merge (dafd9c0):** "Exclude Helm backups from rollout
+      **CLOSED — fixed (dafd9c0); PR #1 merged 23.12 (c2cf270), so the close condition fired:** "Exclude Helm backups from rollout
       resolution" (rollout.py:29-34) — the lookup glob is .jsonl-only now, so .bkp/.doctor-tmp/
       helm backups cannot shadow a rollout.
       P1: Makefile:68-71 install the Python package alongside the CLI launchers —
@@ -166,4 +166,4 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       outside the RuntimeError handler; a staging failure after backup completion leaves
       the backup unreported. Repro: chmod 000 the rollout / full fs / read-only dir.
       Each needs its closing test per RELEASE-BAR #2. Merge decision — fix-first vs
-      merge-with-ticket — is Andre's; the gate is his ruleset review-requirement click.
+      merge-with-ticket — is Andre's; the gate is his ruleset review-requirement click. **Exercised 23.12: Andre merged PR #1 on github (c2cf270) after the branch was rebased onto main (119 tests green, equiv no-fork, mirror verified); the residuals below remain open exactly as measured — latent on this box, live on ACL filesystems.**
