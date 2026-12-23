@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bosun"
+dynamic = ["version"]
+description = "Introspection for a codex app-server: the rollout log and the live server."
+requires-python = ">=3.10"
+# CC-BY-SA-4.0 is a valid SPDX identifier; LICENSE at the repo root is authoritative.
+license = "CC-BY-SA-4.0"
+dependencies = ["websockets>=15,<17"]
+
+[project.scripts]
+bosun = "bosun.cli:main"
+helm = "bosun.helm:run"
+
+[tool.setuptools.dynamic]
+version = {attr = "bosun.__init__.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["bosun*"]

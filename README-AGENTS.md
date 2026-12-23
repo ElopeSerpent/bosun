@@ -6,8 +6,10 @@ entry cannot establish that a thread is still active.
 
 ## Start offline
 
-Run from the checkout root. [bin/bosun](bin/bosun) puts the checkout on
-`PYTHONPATH`. The file commands read `~/.codex/sessions` by default.
+When installed (`make install`), the `bosun` and `helm` console scripts work from
+any directory. From a checkout, run from the checkout root — [bin/bosun](bin/bosun)
+puts the checkout on `PYTHONPATH`. The file commands read `~/.codex/sessions` by
+default.
 Use the [fixture](tests/fixtures/sessions/) for a reproducible first read.
 
 ```sh

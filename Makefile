@@ -63,9 +63,16 @@ live-check:
 clean:
 	rm -rf __pycache__ bosun/__pycache__ tests/__pycache__ .pytest_cache
 
-PREFIX ?= $(HOME)/.local
 DESTDIR ?=
-install: ## install the CLI into $(DESTDIR)$(PREFIX)/bin
-	mkdir -p $(DESTDIR)$(PREFIX)/bin
-	install -m 755 bin/bosun $(DESTDIR)$(PREFIX)/bin/bosun
-	@[ -f bin/helm ] && install -m 755 bin/helm $(DESTDIR)$(PREFIX)/bin/helm || true
+install: ## install bosun + helm as proper commands (pipx editable; pip --user fallback)
+	@command -v pipx >/dev/null 2>&1 && pipx install -e . --force || \
+		python3 -m pip install --user --break-system-packages -e .
+	@echo "install: bosun + helm on PATH (editable -- checkout code, reinstall after renames)"
+
+check-install: ## prove pip-ability: clean venv, pip install ., run both entry points (network)
+	python3 -m venv /tmp/bosun-install-check
+	/tmp/bosun-install-check/bin/pip install -q .
+	/tmp/bosun-install-check/bin/bosun --help > /dev/null
+	/tmp/bosun-install-check/bin/helm --help > /dev/null
+	@echo "check-install: ok"
+	rm -rf /tmp/bosun-install-check

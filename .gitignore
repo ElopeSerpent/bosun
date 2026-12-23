@@ -2,3 +2,7 @@
 __pycache__/
 .pytest_cache/
 HANDOVER.md
+# Python build artifacts (issue #6 -- packaging)
+build/
+dist/
+*.egg-info/

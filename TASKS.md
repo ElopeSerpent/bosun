@@ -114,7 +114,9 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       **Already fixed, closes on PR #1 merge (dafd9c0):** "Exclude Helm backups from rollout
       resolution" (rollout.py:29-34) — the lookup glob is .jsonl-only now, so .bkp/.doctor-tmp/
       helm backups cannot shadow a rollout.
-      P1: Makefile:68-71 install the Python package alongside the CLI launchers · client.py:85-88
+      P1: Makefile:68-71 install the Python package alongside the CLI launchers —
+      RESOLVED 23.12: issue #6 (pyproject + console scripts; pipx editable install;
+      `make check-install` proves a clean-venv `pip install .`) · client.py:85-88
       follow loaded-thread pagination before reporting the server free ·
       contrib/matrix-helm/matrix-bridge.py:90-97 apply Matrix authorization checks to every
       incoming event · contrib/selfrestart/selfrestart.sh:15-19 keep restart arguments out of the

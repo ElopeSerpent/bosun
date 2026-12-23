@@ -61,10 +61,12 @@ conversation history and leaves files in place. Use `fork-at` to keep the origin
 
 ## Install
 
-`make install` copies both launchers to `$PREFIX/bin` (`PREFIX` defaults to
-`$HOME/.local`). It does not install the Python package. Keep the checkout root
-on `PYTHONPATH` for installed bosun and helm’s local context reads. Live commands
-and helm need `websockets`. Helm specifies Python 3.10+ and `websockets>=15,<17`.
+`make install` installs the package properly: pipx (editable — the PATH commands
+run the checkout code) where available, `pip install --user` otherwise. `bosun`
+and `helm` then live on PATH as console scripts; the package needs Python 3.10+
+and `websockets>=15,<17`, which the install pulls in. `bin/bosun` and `bin/helm`
+remain checkout wrappers (they put the checkout root on `PYTHONPATH`), and
+`make check-install` proves pip-ability in a clean venv (needs network).
 
 ## Integrations
 

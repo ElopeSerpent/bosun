@@ -48,7 +48,9 @@ Fork works similar but that way the history of the work is also saved in rollout
 
 [Open the captured JSON](helm-context-dump.json) to compare a Helm request preview, rollout records and the model-facing Responses input. These excerpts come from two isolated Codex 0.177.4 app-server runs using a local mock model. Only the relevant items and world-state changes are included.
 
-Run the repository's `bin/helm` with its sibling `bosun` package available. The read and preview commands below do not start a turn.
+Run the repository's `bin/helm` (a compat shim — the code is `bosun.helm` in the
+package; `make install` puts a `helm` console script on PATH). The read and preview
+commands below do not start a turn.
 
 ```sh
 bin/helm get-context my-thread --dump
