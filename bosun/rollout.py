@@ -12,6 +12,9 @@ import glob
 import json
 import os
 import re
+import shutil
+import stat
+import tempfile
 import time
 
 from . import protocol as P
@@ -28,7 +31,7 @@ def rollout_files(root=None):
 
 def rollout_path(tid, root=None):
     hits = sorted(glob.glob(os.path.join(root or P.sessions_root(), *GLOB[:3],
-                                         "rollout-*%s*" % tid)))
+                                         "rollout-*%s*.jsonl" % tid)))
     if not hits:
         P.die("no rollout for thread %s" % tid, P.EXIT_ERROR)
     return hits[-1]
@@ -349,3 +352,327 @@ def stats(tid, path=None):
             "last_request_tokens": tokens[-1] if tokens else 0,
             "tool_calls": sum(tools.values()), "by_tool": tools,
             "span": [first_ts, last_ts]}
+
+
+def _iter_lines(path):
+    """(lineno, raw_bytes) — the ONE line shape scanning, counting and removal share:
+    binary, split on LF only. Text mode's universal newlines also split a lone CR, so
+    a scan in text mode and a removal in binary mode disagree about which line number
+    holds what, and cleanup can delete the record next door (review 22.12 round 2)."""
+    with open(path, "rb") as fh:
+        for i, raw in enumerate(fh, 1):
+            yield i, raw
+
+
+def scan_errors(path):
+    """(lineno, record) for every JSONL record whose payload carries a real `error`.
+
+    The shape that motivated this (a rollout from 21.12): event_msg / task_complete with
+    last_agent_message null and payload.error = {"message": "<nested JSON with code 400>",
+    "codex_error_info": ...} — a turn that died mid-flight, recorded, poisoning every
+    window that reads the file afterwards.
+
+    Review 22.12 (cgpt, PR #1): the `error` value must be truthy — a producer that
+    serialises an absent optional error as `"error": null` is not an offender and must
+    not be deleted. Records that parse to a JSON scalar (not an object) are skipped,
+    not crashes. Lines that do not decode strictly are skipped too: they are torn,
+    reported by count_torn, and never removable (round 2 — replacement-decoding could
+    turn an invalid-UTF-8 line into parseable JSON and doctor would delete it).
+    """
+    out = []
+    for i, raw in _iter_lines(path):
+        s = raw.strip(b" \t\r\n")              # JSON whitespace only: \x0b is data, not
+        if not s:                               # padding (round 4) — such a line is torn
+            continue
+        try:
+            text = s.decode("utf-8")            # strict: invalid UTF-8 is torn, not data
+        except UnicodeDecodeError:
+            continue
+        try:
+            rec = _strict_json(text)
+        except (ValueError, RecursionError):    # deep nesting: unprocessable, not fatal
+            continue
+        if not isinstance(rec, dict):
+            continue
+        pl = rec.get("payload")
+        if isinstance(pl, dict) and pl.get("error"):
+            out.append((i, rec))
+    return out
+
+
+def error_brief(rec):
+    """(timestamp, payload_type, code, message) for reporting; never raises, whatever
+    shape the record or its error field has (review 22.12: scalar records, string
+    errors, null or non-object nested JSON fall back to a printable raw message)."""
+    pl = rec.get("payload") if isinstance(rec, dict) else None
+    if not isinstance(pl, dict):
+        pl = {}
+    err = pl.get("error")
+    raw = err.get("message", "") if isinstance(err, dict) else err
+    if raw is None:
+        raw = ""
+    if not isinstance(raw, str):
+        raw = json.dumps(raw, ensure_ascii=False, default=repr)
+    code, msg = "", ""
+    try:
+        inner = json.loads(raw)
+    except (ValueError, RecursionError):
+        inner = None
+    if isinstance(inner, dict) and isinstance(inner.get("error"), dict):
+        inner_err = inner["error"]
+        code, msg = str(inner_err.get("code", "")), str(inner_err.get("message", ""))
+    else:
+        msg = raw
+    ts = rec.get("timestamp", "") if isinstance(rec, dict) else ""
+    # printable before anything is modified: a lone surrogate (\ud800 is a legal JSON
+    # escape) in ANY rendered field would raise UnicodeEncodeError on print AFTER the
+    # cleanup ran and the backup path would go unreported (review 22.12 rounds 4-5)
+    def _printable(v):
+        if not isinstance(v, str):
+            return v
+        return v.encode("utf-8", "backslashreplace").decode("utf-8")
+    return _printable(ts), _printable(pl.get("type", "")), _printable(code), _printable(msg[:120])
+
+
+def count_torn(path):
+    """Lines that are not valid JSON — torn writes, invalid UTF-8 and non-JSON
+    constants (NaN/Infinity) included. Reported, never removed. Round 2: the decode is
+    strict, so a line with a raw 0xff inside it counts as torn instead of silently
+    parsing through replacement characters. Round 3: same for NaN constants."""
+    n = 0
+    for _i, raw in _iter_lines(path):
+        s = raw.strip(b" \t\r\n")              # JSON whitespace only (round 4)
+        if not s:
+            continue
+        try:
+            _strict_json(s.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            n += 1                              # torn: unparsable, undecodable, too deep
+    return n
+
+
+def _st_key(st):
+    """Change-detection key: content length, mtime, AND identity (dev, inode, ctime) —
+    size+mtime alone miss a same-length replacement installed by rename after a
+    copy2 (review 22.12 round 4); the inode changes, the key must too."""
+    return (st.st_size, st.st_mtime_ns, st.st_dev, st.st_ino, st.st_ctime_ns)
+
+
+def source_key(path):
+    """The change-detection key of a rollout: (size, mtime_ns). Capture before the
+    report scan, hand it to clean_errors as `expect` — cleanup must then refuse a
+    source that changed since the records were reported (review 22.12 round 3: an
+    error appended between scan and cleanup would otherwise be removed unreported)."""
+    return _st_key(os.stat(path))
+
+
+def _reject_constant(name):
+    raise ValueError("non-JSON constant: %s" % name)
+
+
+def _strict_json(text):
+    """json.loads that rejects NaN/Infinity/-Infinity: Python-legal, JSON-illegal.
+    A line carrying them is torn — reported and preserved, never removed or
+    rewritten (review 22.12 round 3). Measured 22.12 over 64k real rollout lines:
+    zero genuine constant lines, so strictness costs nothing on live data."""
+    return json.loads(text, parse_constant=_reject_constant)
+
+
+def _refuse_if_changed(path, st0, note):
+    if _st_key(os.stat(path)) != _st_key(st0):
+        raise RuntimeError("rollout changed while doctor worked (%s) — bounce the "
+                           "runtime and rerun" % note)
+
+
+def _chown_or_die(p, st0, what):
+    """Keep a cleaned/backup rollout owned by the account that owns it: mode bits
+    alone let a different account's doctor install a replacement the runtime can no
+    longer reopen (review 22.12 round 3). Same-uid and root succeed; anything else
+    aborts before replace rather than handing the runtime a locked file."""
+    try:
+        os.chown(p, st0.st_uid, st0.st_gid)
+    except OSError as e:
+        raise RuntimeError("cannot keep %s owned by uid %d gid %d (%s) — run doctor as "
+                           "the rollout's owner or as root" % (what, st0.st_uid, st0.st_gid, e))
+
+
+def _make_backup(path, st0):
+    """Exclusive backup for the pre-cleanup state. O_CREAT|O_EXCL so a same-second
+    cleanup cannot overwrite the previous backup, created 0600 so a private rollout's
+    copy is never world-readable mid-copy (shutil.copy2 copies first and chmods after
+    — a 0600 file had a 0644 window), then mode+mtime set to the source's
+    (review 22.12 round 2)."""
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    base = str(path) + ".bkp-" + stamp
+    for n in range(100):
+        cand = base if n == 0 else "%s-%d" % (base, n)
+        try:
+            fd = os.open(cand, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            continue
+        try:
+            with os.fdopen(fd, "wb") as dst, open(path, "rb") as src:
+                shutil.copyfileobj(src, dst)
+            # ownership first, mode after: a 0640 source must not sit at its group
+            # mode under the wrong group while chown is still pending, and a failed
+            # copy (ENOSPC) must not leave a half backup under a normal .bkp- name
+            # (review 22.12 round 5)
+            _chown_or_die(cand, st0, "the backup")
+            os.chmod(cand, stat.S_IMODE(st0.st_mode))
+            os.utime(cand, ns=(st0.st_atime_ns, st0.st_mtime_ns))
+        except BaseException:
+            try:
+                os.unlink(cand)
+            except OSError:
+                pass
+            raise
+        return cand
+    raise RuntimeError("cannot create a unique backup for %s" % path)
+
+
+_ORD_KEY = re.compile(rb'"ordinal"\s*:')
+_ORD_VAL = re.compile(rb'(\s*:\s*)(-?(?:0|[1-9]\d*|\d*\.\d+)(?:[eE][+-]?\d+)?)(?=\s*[,}])')
+
+
+def _ordinal_span(raw):
+    """(start, end) of the COMPLETE numeric token belonging to the top-level "ordinal"
+    key, or None. Depth-aware on purpose (review 22.12 round 4): a flat regex cannot
+    tell a top-level key from a nested one — `"payload":{"ordinal":123}` was fair game
+    for it — and it half-matched `7.5` to `0.5`. This walks the line with string and
+    escape awareness, accepts a key only at depth 1, and rejects the whole line (None)
+    when the value is not one complete number token: null, nested-only, or ambiguous
+    all pass through untouched."""
+    depth = 0
+    in_str = False
+    esc = False
+    i = 0
+    n = len(raw)
+    while i < n:
+        c = raw[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif c == 0x5c:
+                esc = True
+            elif c == 0x22:
+                in_str = False
+        elif c == 0x22:
+            if _ORD_KEY.match(raw, i):
+                if depth == 1:
+                    m = _ORD_VAL.match(raw, i + 9)
+                    return (m.start(2), m.end(2)) if m else None
+                # a nested "ordinal" is payload data: skip its string and keep
+                # looking for the top-level key — member order must not decide
+                # whether renumbering works (review 22.12 round 5)
+            in_str = True
+        elif c in b"{[":
+            depth += 1
+        elif c in b"}]":
+            depth -= 1
+        i += 1
+    return None
+
+
+def _replace_ordinal(raw, new_n):
+    """Replace the ordinal token in the raw line, every other byte as written. Full
+    re-serialization through Python can turn 1e400 into Infinity and round
+    high-precision decimals (review 22.12 round 3); surgery cannot, and the span
+    lookup is structural, not pattern-luck (round 4). None = pass the line through."""
+    span = _ordinal_span(raw)
+    if span is None:
+        return None
+    return raw[:span[0]] + str(new_n).encode() + raw[span[1]:]
+
+
+def clean_errors(path, renumber=False, expect=None):
+    """Back the file up, then remove the offending records from it. (backup, removed, kept)
+
+    renumber=True renumbers the surviving records' `ordinal` to 0..N-1, leaving a contiguous
+    sequence — the shape the 21.12 medal rollout was left in by a manual cleanup that the
+    runtime then resumed from for hours without complaint. Deletion alone leaves a gap in
+    the ordinal sequence; contiguity is the only resume-safety claim we can evidence. The
+    counter advances only when an ordinal is actually assigned: blank, torn and
+    ordinal-less lines pass through and consume no number.
+
+    Review 22.12 (cgpt, PR #1) and its round 2, the guarantees:
+    - one line shape everywhere (_iter_lines: binary, LF-split), so scan and removal
+      cannot disagree about what line number N is;
+    - surviving lines are raw bytes end to end: a torn line doctor promises to keep is
+      never mutated (no errors="replace" round-trip, no U+FFFD), and invalid UTF-8 is
+      torn, never removable;
+    - the replacement carries the original file's permissions (a 0600 rollout does not
+      become 0644 under a 022 umask);
+    - the staging file is unique (mkstemp, O_EXCL, 0600) and removed on failure — a
+      predictable .doctor-tmp could be truncated or shared by two concurrent doctors;
+    - the source is revalidated twice (before staging and again immediately before
+      os.replace): a runtime appending mid-cleanup aborts the cleanup instead of having
+      its records silently replaced away. Stopping the writer stays the contract — the
+      gates shrink the window, they do not close the last instant, and a runtime holding
+      an open fd writes to the replaced inode even when both gates pass; the command
+      help and the README carry the precondition, not just the post-cleanup advice;
+    - a symlink path cleans its TARGET, never the link itself (os.replace would
+      otherwise sever the link and report success);
+    - `expect` (from source_key + a scan_errors pass) ties the cleanup to the records
+      that were actually reported — a source that changed since then aborts instead
+      of silently removing an unreported append;
+    - renumbering edits only the ordinal token, so unrelated payload bytes (numbers
+      included) survive as written, and both the replacement and the backup keep the
+      source's uid/gid where permitted, aborting before replace otherwise.
+    """
+    path = os.path.realpath(path)
+    st0 = os.stat(path)
+    bad = scan_errors(path)
+    if expect is not None:
+        exp_key, exp_bad = expect
+        if _st_key(st0) != exp_key or {i for i, _ in bad} != set(exp_bad):
+            raise RuntimeError("rollout changed since the doctor scan — bounce the "
+                               "runtime and rerun")
+    if not bad:
+        return None, 0, sum(1 for _ in _iter_lines(path))
+    badlines = {i for i, _ in bad}
+    kept = [raw for i, raw in _iter_lines(path) if i not in badlines]
+    if renumber:
+        out = []
+        n = 0
+        for raw in kept:
+            try:
+                rec = _strict_json(raw.decode("utf-8"))
+            except (ValueError, UnicodeDecodeError, RecursionError):
+                out.append(raw)
+                continue
+            if isinstance(rec, dict) and "ordinal" in rec:
+                replaced = _replace_ordinal(raw, n)
+                if replaced is None:
+                    out.append(raw)          # ambiguous: preserved as written
+                    continue
+                n += 1
+                out.append(replaced)
+            else:
+                out.append(raw)
+        kept = out
+    _refuse_if_changed(path, st0, "before staging: no backup taken, file untouched")
+    backup = _make_backup(path, st0)
+    fd, tmp = tempfile.mkstemp(prefix=".doctor-", suffix=".tmp",
+                               dir=os.path.dirname(path) or ".")
+    try:
+        with os.fdopen(fd, "wb") as dst:
+            dst.writelines(kept)
+        # ownership first, mode after (round 5): the staging file is created 0600
+        # and must not pick up the source's group mode under the wrong group
+        _chown_or_die(tmp, st0, "the replacement")
+        os.chmod(tmp, stat.S_IMODE(st0.st_mode))
+        # second gate: the source must still be what it was when staged; an append
+        # during backup/staging aborts here, before os.replace can lose it
+        if _st_key(os.stat(path)) != _st_key(st0):
+            os.unlink(tmp)
+            raise RuntimeError("rollout changed during staging — replacement skipped, "
+                               "rollout untouched, backup kept at %s: bounce the runtime "
+                               "and rerun" % backup)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return backup, len(bad), len(kept)
