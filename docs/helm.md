@@ -44,6 +44,30 @@ in the thread
 
 Fork works similar but that way the history of the work is also saved in rollout.
 
+## User configuration
+
+After editing the server's `config.toml`, run `helm set-config --runtime` to
+request a reload across all loaded threads. This sends an empty batch.
+To save changes and request the same reload in one call, supply a JSON object
+of dotted key paths or a single key and value.
+
+```sh
+helm set-config --runtime
+helm set-config '{"history.max_bytes": 50000, "history.persistence": "save-all"}' --runtime
+helm set-config history.max_bytes 50000
+helm get-config history.max_bytes
+```
+
+Edits persist with or without `--runtime`. Each path is replaced, so use a
+dotted path to change one field without replacing its whole table. JSON keeps
+value types, including quoted numbers as strings. A JSON `null` clears the
+specified key. The two-argument form converts integers, decimals and lowercase
+`true` or `false`, keeping everything else as text.
+
+The server decides which settings can change in a loaded thread. For example,
+model and reasoning effort defaults stay fixed. `get-config` reads the effective
+configuration on disk. Check the thread itself to confirm a runtime change.
+
 ## Additional context
 
 [Open the captured JSON](helm-context-dump.json) to compare a Helm request preview, rollout records and the model-facing Responses input. These excerpts come from two isolated Codex 0.177.4 app-server runs using a local mock model. Only the relevant items and world-state changes are included.
