@@ -136,7 +136,11 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
       refuses with exit 1, it does not return every turn) · **README.md:21-24 verify fixture
       redistribution rights — the committed fixture embeds Rust source carrying explicit
       LGPL-3.0-or-later notices (fixture lines 130-131), which conflicts with the blanket
-      CC-BY-SA-4.0 claim; the repo is public now, so this one is the outward face.**
+      CC-BY-SA-4.0 claim; the repo is public now, so this one is the outward face —
+      RESOLVED 23.12: issue #5 ordered the fixture sanitized (96 license-identifier
+      replacements to Lorem ipsum, structure/census unchanged, goldens regenerated,
+      make check+equiv green); the blanket claim holds, no third-party license text
+      remains in the fixture.**
 - [ ] **C15 · doctor hardening residuals (cgpt review rounds 4-6, 22.12)** — after five
       review rounds and 28 findings fixed (commits dafd9c0..1810453 on feat/bosun-doctor,
       115 tests green, real data measured over 64k rollout lines at every round), round 6

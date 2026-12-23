@@ -88,7 +88,7 @@ the log finds my messages but not the harness's echo of them.
 ### The shipped fixture
 
 `tests/fixtures/sessions/2026-12-12/rollout-2026-12-12T05-20-07-01a2687a-….jsonl` — 233 records,
-655 422 bytes, 116 KB gzipped. Produced by the **`codex` test user** (`codex exec`, cwd
+654 129 bytes, 116 894 bytes gzipped. Produced by the **`codex` test user** (`codex exec`, cwd
 `/home/codex/workspace/exercise/repo`, `model_provider: ik_llama`) against a harness-owned serving, on a
 task with a generic prompt: no text in it is anybody's diary, so it can be copied, quoted and diffed.
 Census, read off the file (`support/…` recipe in `tests/test_rollout.py`):
@@ -107,6 +107,17 @@ Census, read off the file (`support/…` recipe in `tests/test_rollout.py`):
 here and the rollover branch is covered by the synthetic trees in `tests/test_rollout.py`. A fixture is
 evidence, not a sculpture: it is shipped whole, and the tests were adapted to it rather than the other
 way round.
+
+**Sanitized 23.12, ordered in issue #5** (Andre): the embedded tool-output text carried third-party
+license identifiers (SPDX/LGPL-3.0-or-later, Apache-2.0, MIT, CC BY-SA, LicenseRef-Qt, COPYING /
+LICENSE-APACHE references) that could be misconstrued as influencing the repo's blanket CC-BY-SA-4.0
+claim — 96 identifier replacements to `Lorem ipsum`. Structure untouched: 233 records, the census
+above reads off the file unchanged, ordinals and escapes included (raw-text replacement; the 6
+`\u`-escaped lines keep their escapes). Residual by design: the word "license" survives 36x as
+Cargo-metadata field names (`license = "Lorem ipsum"`) and conversation prose; zero identifiers,
+notices or preambles remain. "A fixture is evidence, not a sculpture" keeps its single documented
+exception: the edit was ordered in the issue, so the provenance is the issue. Goldens were regenerated
+from the pinned v0 baseline afterwards; `make check` and `make equiv` are green on the result.
 
 ### Token usage
 
