@@ -225,6 +225,13 @@ else. `client.py:AppServer.hello()`.
 | `thread/read` | `threadId`; `includeTurns?` | `v2/ThreadReadParams.json` | `common.rs:932` | `live`, `free` |
 | `thread/revert` | `beforeTurnId`, `threadId` | `v2/ThreadRevertParams.json` | `common.rs:818` | `revert` |
 | `turn/start` | `input`, `threadId` (+17 optional) | `v2/TurnStartParams.json` | `common.rs:1145` | `send` |
+| `config/read` | none | `v2/ConfigReadParams.json` | `common.rs:1573` | `helm get-config` |
+| `config/batchWrite` | `edits` | `v2/ConfigBatchWriteParams.json` | `common.rs:1604` | `helm set-config` |
+
+Each Helm edit supplies `keyPath`, `value` and `mergeStrategy: "replace"`.
+`--runtime` sets `reloadUserConfig` to true, including when `edits` is empty.
+Inspect the generated schema with
+`jq '{properties, definitions}' ~/work/app-server-schema/v2/ConfigBatchWriteParams.json`.
 
 `thread/loaded/list` → `{data: [threadId], nextCursor?}` — **loaded is not running**: a finished thread
 stays loaded, so a loaded count is worthless for scheduling. The live signal is `thread/read → thread.status`,

@@ -37,6 +37,8 @@ Examples:
   helm set-context my-thread brief "Keep CLI flags." --dry-run
   helm set-context my-thread handover --file HANDOVER.md --message "Continue."
   helm set-config history.include_last_user_turns 15
+  helm set-config '{"history.include_last_user_turns": 10}' --runtime
+  helm set-config --runtime
   helm get-config history.include_last_user_turns
 
 set-context starts a model turn when idle. Active turns require --message
@@ -128,13 +130,19 @@ def args():
     command("rename", "thread", "name")
     command("drop", "thread", "marker").add_argument("--replace", action="store_true")
     command("delete-mark", "marker")
-    setcfg = command("set-config", "keypath", "value")
-    setcfg.description = ("Write one config key via config/value/write, mergeStrategy=replace always. "
-                          "Numbers and true/false are typed by regex; everything else is a string. "
-                          "Defaults to the user's config.toml (the RPC's own default).")
+    setcfg = command("set-config")
+    setcfg.description = ("Write KEY VALUE or a JSON object of key paths to the user's config.toml "
+                          "in one batch. Each supplied path is replaced. Use --runtime alone "
+                          "to reload after editing the file.")
+    setcfg.add_argument("keypath", nargs="?", metavar="KEY|JSON",
+                        help="dotted key path or JSON object, e.g. '{\"history.max_bytes\": 50000}'")
+    setcfg.add_argument("value", nargs="?", metavar="VALUE",
+                        help="for KEY only, parse numbers and true/false, otherwise keep as text")
+    setcfg.add_argument("--runtime", action="store_true",
+                        help="request a reload of supported settings in all loaded threads after writing")
     getcfg = command("get-config", "keypath")
-    getcfg.description = ("Read the effective config via config/read and print this key's current "
-                          "active value -- the symmetry check that a write is what is live.")
+    getcfg.description = ("Print a key from the effective config on disk via config/read. "
+                          "Loaded threads may retain earlier values.")
     for name in ("fork-at", "revert-to", "send-message"):
         sub = command(name, "thread" if name == "send-message" else "marker")
         if name == "revert-to":
@@ -166,6 +174,11 @@ def args():
             a.message = sys.stdin.read()
         if a.message is not None and not a.message.strip():
             p.error("empty message")
+    if a.cmd == "set-config":
+        try:
+            a.edits = config_edits(a.keypath, a.value, a.runtime)
+        except ValueError as exc:
+            setcfg.error(str(exc))
     if a.cmd == "set-context":
         if not a.key.strip() or (a.prompt is not None and not a.prompt.strip()):
             p.error("empty key or message")
@@ -477,9 +490,7 @@ TYPED_BOOL = re.compile(r"^(?:true|false)$")
 
 
 def config_value(value):
-    """Type a CLI string for config/value/write, whose value is untyped JSON: integers and
-    floats as numbers, true/false as bools, everything else stays a string (the regex decides,
-    not the caller)."""
+    """Keep the original KEY VALUE coercion for single edits."""
     if TYPED_INT.fullmatch(value):
         return int(value)
     if TYPED_FLOAT.fullmatch(value):
@@ -487,6 +498,24 @@ def config_value(value):
     if TYPED_BOOL.fullmatch(value):
         return value == "true"
     return value
+
+
+def config_edits(keypath, value, runtime):
+    """Validate before opening the socket. Only the two-argument form infers types."""
+    if keypath is None:
+        check(runtime, "supply KEY VALUE, a JSON object, or --runtime")
+        return []
+    if value is not None:
+        values = {keypath: config_value(value)}
+    else:
+        try:
+            values = json.loads(keypath)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"expected KEY VALUE or a JSON object ({exc})") from exc
+        check(isinstance(values, dict) and values, "expected a non-empty JSON object of key paths")
+    check(all(key.strip() for key in values), "empty keypath")
+    json.dumps(values, allow_nan=False)  # Reject non-finite numbers before sending JSON-RPC.
+    return [dict(keyPath=key, value=val, mergeStrategy="replace") for key, val in values.items()]
 
 
 def config_key(config, keypath):
@@ -505,12 +534,11 @@ def config_key(config, keypath):
 
 
 def config_command(c, a):
-    check(a.keypath.strip(), "empty keypath")
     if a.cmd == "set-config":
-        result = c.call("config/value/write", keyPath=a.keypath,
-                        value=config_value(a.value), mergeStrategy="replace")
+        result = c.call("config/batchWrite", edits=a.edits, reloadUserConfig=a.runtime)
         print(json.dumps(result, ensure_ascii=False) if result else "ok")
         return
+    check(a.keypath.strip(), "empty keypath")
     result = c.call("config/read")
     config = result.get("config", result) if isinstance(result, dict) else result
     value, found = config_key(config, a.keypath)

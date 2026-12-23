@@ -16,8 +16,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..
 
 import bosun.helm as _helm
 
-for _name in dir(_helm):
-    globals()[_name] = getattr(_helm, _name)
-
 if __name__ == "__main__":
     _helm.run()
+else:
+    for _name in dir(_helm):
+        globals()[_name] = getattr(_helm, _name)
