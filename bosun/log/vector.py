@@ -10,7 +10,6 @@ from . import home, store
 from .search import records
 
 _DIM = int(os.environ.get("BOSUN_EMBED_DIM", "1024"))
-_TEST_DB = os.environ.get("BOSUN_PG_TEST_DB", "bosun_memory_test")
 _SOURCE = os.environ.get("BOSUN_SOURCE", "bosun")
 
 
@@ -48,13 +47,18 @@ def _embed(texts):
     return vectors
 
 
+def _test_db():
+    """Read at connect time, like the prod path: env set before a call takes effect."""
+    return os.environ.get("BOSUN_PG_TEST_DB", "bosun_memory_test")
+
+
 @contextmanager
 def _connect(*, test):
     try:
         import psycopg
     except ImportError as e:
         raise RuntimeError("install bosun[vector] to use pgvector") from e
-    database = _TEST_DB if test else os.environ.get("BOSUN_PG_DB", "bosun_memory")
+    database = _test_db() if test else os.environ.get("BOSUN_PG_DB", "bosun_memory")
     try:
         with psycopg.connect(dbname=database, connect_timeout=5) as conn:
             yield conn
@@ -139,5 +143,5 @@ def probe(path, line):
     upsert_turn([raw], test=True)
     for row in search(text, 10, test=True):
         if row["source_id"] == raw["source_id"] and row["body"] == text:
-            return dict(database=_TEST_DB, upserted=raw, found=row)
+            return dict(database=_test_db(), upserted=raw, found=row)
     raise RuntimeError("test row not found in the first ten matches after upsert")
