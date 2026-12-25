@@ -37,6 +37,9 @@ is registered but not trusted never fires (see the installing host's hook-hash t
 or codex-rs `hooks/src/engine/discovery.rs`). Hooks run through the user's shell
 (`$SHELL`, fallback `/bin/sh`) with `-lc`, so shell syntax in the command works.
 
-Wrapper shape (paths are the host's own):
+Wrapper shape (paths are the host's own; the hook scripts live at
+`<repo>/bosun/hooks/`, so PYTHONPATH is the repo root). Source an env file of plain
+assignments inside `set -a` — without it the variables stay shell-local and never
+reach the hook process (measured 25.12 night in the sandbox):
 
-    "command": ". \"$CODEX_HOME/bosun-env\" 2>/dev/null; export PYTHONPATH=\"$HOME/bosun\"; exec \"$HOME/venv/bin/python\" \"$HOME/bosun/hooks/stop_turn.py\""
+    "command": "set -a; . \"$CODEX_HOME/bosun-env\" 2>/dev/null; set +a; export PYTHONPATH=\"$HOME/bosun\"; exec \"$HOME/venv/bin/python\" \"$HOME/bosun/bosun/hooks/stop_turn.py\""
