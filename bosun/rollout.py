@@ -104,6 +104,20 @@ def _blocks_only(text):
         pos = m.end()
 
 
+def harness_only(payload):
+    """True when a message's metadata says the harness wrote EVERY content part
+    (the provenance rule log.search applies to user records and the markdown
+    export applies to conversation messages: harness-composed context, not
+    conversation). Mixed or absent provenance -> False."""
+    meta = payload.get("internal_chat_message_metadata_passthrough")
+    kinds = meta.get("content_item_metadata") if isinstance(meta, dict) else None
+    if not isinstance(kinds, list) or not kinds:
+        return False
+    origins = [k.get("provenance") for k in kinds if isinstance(k, dict)]
+    origins = [o for o in origins if isinstance(o, dict)]
+    return bool(origins) and all(o.get("type") == "harness" for o in origins)
+
+
 def injected(text):
     """A `role=user` record the harness wrote. Measured 16.12 over the 40 newest rollouts: the
     `AGENTS.md` floor, bare `<environment_context>`, `<turn_aborted>`, `<hook_prompt …>` and the
