@@ -21,6 +21,26 @@ hooks.json (README: "No hooks are installed").
   no store, no match, no payload -> no output, exit 0. An empty store is the clean
   floor (zero-memory bootstrap), not an error.
 
+## Output semantics (verified 25.12 night against codex-rs AND the live wire)
+
+For UserPromptSubmit, a hook's stdout is **either/or**: JSON that parses -> the envelope
+(`systemMessage` becomes a user-visible Warning entry, NOT model-visible;
+`hookSpecificOutput.additionalContext` goes to the model), or non-JSON -> the whole trimmed
+stdout is used as additional context through the SAME channel. Mixing plain text and JSON in
+one stdout fails the hook (invalid JSON under a `{` prefix, or trailing garbage after it).
+So "both channels in one hook" means one JSON envelope carrying both fields -- which is what
+the room's prompt-intent emit() already does.
+
+Where the model-visible part lands: `additionalContext` (and plain stdout) becomes a
+**developer-role message at the HEAD of the request, before the whole history** (measured on
+the wire 25.12 night: the LIVE-mode injection sits at input index 6 of 477, role=developer,
+right after the floor items; earlier turns' injections persist in the history at their own
+positions). A hook CANNOT emit a user-role message or append at the tail -- that channel does
+not exist for this event. Consequence for hook authors: treat model-visible hook output as
+instruction-shaped context (mode announcements, vocabulary), expect one persisted item per
+firing, and keep it small (the harness spills beyond its limit). systemMessage is the only
+user-visible channel.
+
 ## Env the pieces read
 
 `BOSUN_TEST=1` picks the test database. The vector layer is configured by
