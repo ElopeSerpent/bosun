@@ -14,6 +14,10 @@ Fail-open: no payload, no prompt, no store, no topics, no match, any error ->
 print nothing, exit 0. A hook that cannot read the index must not hold up a
 turn, and an empty store is the clean floor (zero-memory bootstrap), not an
 error.
+
+Output semantics (docs/hooks.md): the envelope's additionalContext lands as a
+developer-role item at the head of the request -- instruction-shaped vocabulary,
+one persisted item per firing; there is no user-role channel for this event.
 """
 import json
 import re
