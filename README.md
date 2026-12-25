@@ -32,6 +32,7 @@ bosun search --user 'incremental JSONL'  # original user messages across all win
 bosun log topics                         # 25 slots, empty until you set one
 bosun log subject matrix --list          # scan headings before reading a subject
 bosun log note list --limit 5
+bosun log markdown THREAD [TURN] -o turn.md  # one turn as Markdown
 ```
 
 [The log guide](docs/log.md) covers Git-backed notes and topics, skill lookup,

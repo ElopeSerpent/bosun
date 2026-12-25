@@ -59,6 +59,12 @@ def add_commands(sub):
                        usage="bosun log skills [QUERY | set NAME FILE | del NAME]")
     p.add_argument("args", nargs="*")
 
+    p = log.add_parser("markdown", help="export one rollout turn as Markdown")
+    p.add_argument("thread")
+    p.add_argument("turn", nargs="?", help="turn id (prefix ok); default: the thread's newest turn")
+    p.add_argument("-o", "--out", metavar="PATH", help="write the document here instead of stdout")
+    p.set_defaults(fn=run)
+
     p = log.add_parser("vector", help="explicit local embedding and pgvector experiment")
     p.add_argument("--test", action="store_true", help="force the isolated test database")
     actions = p.add_subparsers(dest="action", required=True)
@@ -100,6 +106,16 @@ def _dispatch(a):
         if a.action == "search":
             return vector.search(a.query, a.k, test=a.test)
         return vector.index_turn(a.thread, a.turn, note=a.note, test=a.test)
+    if a.area == "markdown":
+        from . import markdown
+        doc = markdown.export(a.thread, a.turn)
+        if a.out and a.out != "-":
+            with open(a.out, "w", encoding="utf-8") as fh:
+                fh.write(doc)
+            print("%s  %d bytes" % (a.out, len(doc.encode("utf-8"))))
+        else:
+            sys.stdout.write(doc)
+        return None
 
     root = home() / "bosun"
     if a.area == "note" and a.action == "rm":
@@ -146,6 +162,8 @@ def run(a):
         result = _dispatch(a)
     except (OSError, ValueError, RuntimeError) as e:
         P.die(" ".join(str(e).splitlines()))
+    if getattr(a, "area", None) == "markdown":
+        return P.EXIT_OK  # the command already wrote the document itself
     hit = result["hit"] if a.cmd == "search" else result
     if a.json:
         print(json.dumps(result))

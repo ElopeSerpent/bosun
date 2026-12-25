@@ -58,6 +58,29 @@ result, 2 for no match or usage, 1 for an operational error). The log commands
 use `$CODEX_HOME` or `~/.codex`. For rollout reads `CODEX_SESSIONS_DIR` takes
 precedence over that home's `sessions/`. Existing commands keep their defaults.
 
+## Markdown export
+
+`bosun log markdown` renders one rollout turn as a Markdown document: every
+message becomes a section headed by its role (`## user`, `## assistant`, …),
+reasoning appears as blockquotes under the assistant role, and tool calls —
+which the JSONL interleaves with the messages — are lifted into a single
+`## tool calls` section at the end, each call paired with its output by
+`call_id`. Only the conversation roles render: harness context (`developer`
+records, the `environment_context` block, the `AGENTS.md` floor) is skipped by
+the same rules `search` and `last-user` apply. The document is deterministic —
+no timestamps, the same rollout always produces the same bytes.
+
+```sh
+bin/bosun turns 01a2687a --limit 1                    # turn ids to export
+bin/bosun log markdown 01a2687a                       # newest turn, to stdout
+bin/bosun log markdown 01a2687a 01a2687a-cabe -o turn.md
+```
+
+The turn argument is optional (default: the thread's newest turn) and may be a
+prefix of the full id. `-o PATH` writes the document to a file and prints its
+size; without it the document goes to stdout. Exit codes are the file
+commands': 0 on a document, 2 when the thread or turn matches nothing.
+
 ## Write only what you want to recall
 
 ```sh
