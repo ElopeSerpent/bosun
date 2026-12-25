@@ -83,14 +83,29 @@ def test_probe_uses_test_only_and_checks_identity(tmp_path, monkeypatch):
         vector.probe(path, 2)
 
 
-def test_connect_cannot_be_redirected_by_pgdatabase(monkeypatch):
+def test_connect_uses_bosun_pg_test_db_env(monkeypatch):
+    """The test db comes from BOSUN_PG_TEST_DB, read at connect time -- and PGDATABASE
+    (the psql convention) cannot redirect it: dbname is passed explicitly."""
     import sys
     db = MagicMock()
     monkeypatch.setitem(sys.modules, "psycopg", db)
+    monkeypatch.setenv("BOSUN_PG_TEST_DB", "custom_test_db")
     monkeypatch.setenv("PGDATABASE", "codex_room_memory")
     with vector._connect(test=True):
         pass
-    assert db.connect.call_args.kwargs["dbname"] == "codex_room_memory_test"
+    assert db.connect.call_args.kwargs["dbname"] == "custom_test_db"
+
+
+def test_connect_test_db_default_is_neutral(monkeypatch):
+    """No env -> the neutral default; still not redirectable by PGDATABASE."""
+    import sys
+    db = MagicMock()
+    monkeypatch.setitem(sys.modules, "psycopg", db)
+    monkeypatch.delenv("BOSUN_PG_TEST_DB", raising=False)
+    monkeypatch.setenv("PGDATABASE", "codex_room_memory")
+    with vector._connect(test=True):
+        pass
+    assert db.connect.call_args.kwargs["dbname"] == "bosun_memory_test"
 
 
 @pytest.mark.skipif(os.environ.get("BOSUN_TEST_PGVECTOR") != "1",
