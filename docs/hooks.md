@@ -1,0 +1,42 @@
+# Generic hooks — the installable pieces
+
+bosun ships two generic host hooks and one library. They carry no room rules and no
+box specifics: everything host-specific (env files, db credentials, trust) stays with
+the host that installs them. Nothing installs itself — bosun never writes a host's
+hooks.json (README: "No hooks are installed").
+
+## The pieces
+
+- `bosun/hooks/turn_upsert.py` — library, not a hook: `upsert_from_payload(payload)`
+  extracts the finished turn's raw user+assistant messages from the rollout (real
+  shape, newest turn, harness-injected context skipped by the search/export rules)
+  and upserts them via `bosun.log.vector`. Hosts pull it in and extend it.
+- `bosun/hooks/stop_turn.py` — Stop hook wrapper: stdin payload -> report on stderr,
+  stdout silent, exit 0 always. Fail-open: a memory write that cannot complete never
+  holds up or blocks a turn.
+- `bosun/hooks/prompt_topics.py` — UserPromptSubmit hook: when a prompt word matches
+  a topic name in `$CODEX_HOME/bosun`, the subject listing for that topic joins the
+  model context (bounded: 3 topics x 12 subjects, names only — stdout is the
+  harness's model-context channel with its own spill limit). Fail-open to silence:
+  no store, no match, no payload -> no output, exit 0. An empty store is the clean
+  floor (zero-memory bootstrap), not an error.
+
+## Env the pieces read
+
+`BOSUN_TEST=1` picks the test database. The vector layer is configured by
+`BOSUN_PG_DB` / `BOSUN_PG_TEST_DB` (read at connect time), `PGHOST` / `PGUSER` /
+`PGPASSWORD`, and `BOSUN_EMBED_URL` / `BOSUN_EMBED_MODEL` / `BOSUN_EMBED_DIM`
+(docs/log.md). The prompt hook reads no database: only the set-only store.
+
+## Install pattern (host-side)
+
+Register the hooks in the host's hooks.json, run them under a python that can import
+bosun (an editable install or `PYTHONPATH=<repo>`), source an env file in the command
+wrapper, and register the trust: the hash is computed per handler, and a handler that
+is registered but not trusted never fires (see the installing host's hook-hash tool
+or codex-rs `hooks/src/engine/discovery.rs`). Hooks run through the user's shell
+(`$SHELL`, fallback `/bin/sh`) with `-lc`, so shell syntax in the command works.
+
+Wrapper shape (paths are the host's own):
+
+    "command": ". \"$CODEX_HOME/bosun-env\" 2>/dev/null; export PYTHONPATH=\"$HOME/bosun\"; exec \"$HOME/venv/bin/python\" \"$HOME/bosun/hooks/stop_turn.py\""
