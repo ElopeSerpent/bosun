@@ -165,3 +165,26 @@ exercise SQL against a temporary table in the test database with deterministic
 vectors. This requires TEMP privilege and the vector extension. The probe
 above exercises the actual embedding service and leaves its row in the test
 database.
+
+## Vector (pgvector) — optional, opt-in
+
+The vector layer is an accelerator, never the store, and never participates implicitly:
+lexical search (`bosun search`) is the default deterministic path. The vector index is
+enabled only when you ask for it, and every connection detail is configuration, not
+hard-coded, so it runs anywhere:
+
+- A PostgreSQL database with the `vector` extension, a login role, and a password the
+  tool can read (env or a secret store — your choice). Point the tool at it via env
+  (database/role/password or a DSN), never via baked-in hostnames or paths.
+- A table like `memory_items(id bigserial PK, source text, source_id text, body text,
+  meta jsonb, embedding vector(<dim>), created_at timestamptz)` plus an HNSW cosine
+  index. `<dim>` MUST equal your embedding model's dimension; grant on tables AND
+  sequences to the role.
+- Authentication: let the role connect with a password over the socket/host the tool
+  uses. In `pg_hba.conf` matching is first-match-wins, so place the role-specific
+  password line above any generic `peer`/`trust` line, then reload the config.
+- An OpenAI-shaped embeddings endpoint (`POST /v1/embeddings`) and the model name via
+  env (e.g. `BOSUN_EMBED_URL`, `BOSUN_EMBED_MODEL`); the returned dimension must match
+  `<dim>`. Reach it over a direct connection (no HTTP proxy, no redirects).
+- Install the extra (`pip install 'bosun[vector]'`) to enable pgvector. Without it the
+  vector path stays off and everything else works — the default, golden-tested path.
