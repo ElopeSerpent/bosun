@@ -24,6 +24,20 @@ bosun last-agent THREAD               # latest answer
 bosun --json threads --limit 1        # machine output
 ```
 
+## Keep a rollout-backed log
+
+```sh
+bosun search 'incremental JSONL'         # one match and what was skipped
+bosun search --user 'incremental JSONL'  # original user messages across all windows
+bosun log topics                         # 25 slots, empty until you set one
+bosun log subject matrix --list          # scan headings before reading a subject
+bosun log note list --limit 5
+```
+
+[The log guide](docs/log.md) covers Git-backed notes and topics, skill lookup,
+the ranking rules and the optional pgvector experiment. Ordinary search works
+offline. No hooks are installed.
+
 ## Inspect and steer the live app-server
 
 Check the target before sending commands. `CODEX_APP_SERVER_URL` selects the

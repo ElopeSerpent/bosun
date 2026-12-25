@@ -1,4 +1,4 @@
-"""cli — flags, rendering, exit codes. The only module that prints or exits.
+"""cli — flags, rendering, exit codes. Log commands delegate these to log.cli.
 
 Ported from v0 (git b426408) command by command: same subcommands, same flag names, same
 formats, same exit codes. `--json` is a *global* flag and must come before the subcommand,
@@ -16,7 +16,6 @@ import argparse
 import asyncio
 import json
 import os
-import re
 import sys
 
 from . import client as C
@@ -138,46 +137,6 @@ def cmd_stats(a):
 
 
 # ------------------------------------------------------------- the two halves
-# The rules that say which record is a human and which is the harness. They are here, and not
-# beside `grep` in `rollout.py`, because the manifest for this feature named this file and
-# `tests/test_last.py` only; the commit message says so, and moving them is the follow-up.
-_BLOCK = re.compile(r"<([A-Za-z_][\w.:-]*)((?:\s[^<>]*)?)>.*?</\1\s*>", re.S)
-_FLOOR = re.compile(r"^#\s*AGENTS\.md instructions\b")
-_WARNING = re.compile(r"^(?:Context is low|A message arrived mid-turn)\b")
-
-
-def _blocks_only(text):
-    """True when the text is nothing but `<tag>…</tag>` blocks — the shape of injected context.
-
-    A message made only of blocks carries keys, not a question; a message that *starts* with prose
-    is a human even if a block was appended to it (measured 16.12: 0 of 252 human-shaped messages
-    in the 40 newest rollouts end with one, and 21 records in those files are blocks alone).
-    """
-    s = text.strip()
-    if not s.startswith("<"):
-        return False
-    pos = 0
-    while True:
-        while pos < len(s) and s[pos].isspace():
-            pos += 1
-        if pos >= len(s):
-            return True
-        m = _BLOCK.match(s, pos)
-        if not m:
-            return False
-        pos = m.end()
-
-
-def _injected(text):
-    """A `role=user` record the harness wrote. Measured 16.12 over the 40 newest rollouts: the
-    `AGENTS.md` floor, bare `<environment_context>`, `<turn_aborted>`, `<hook_prompt …>` and the
-    world-state `additional_context` keys all arrive as `role=user` records, and after a manual
-    `/compact` the low-context warning is what a naive "newest user message" answers with.
-    `role=developer` is excluded by the caller and needs no rule here."""
-    s = text.strip()
-    return (not s or bool(_FLOOR.match(s)) or bool(_WARNING.match(s)) or _blocks_only(s))
-
-
 def last_text(path, role):
     """Newest message of one role, or None. Roles follow `turn_index`: `role=user` is the human,
     `role` absent-or-`assistant` is the agent, and only `payload.type == "message"` counts — so
@@ -194,7 +153,7 @@ def last_text(path, role):
                 found = R.text_of(pl)
         elif r == "user":
             t = R.text_of(pl)
-            if not _injected(t):
+            if not R.injected(t):
                 found = t
     return found or None
 
@@ -421,6 +380,8 @@ def build_parser():
         p.set_defaults(fn=cmd_last, role=role)
     p = sub.add_parser("stats"); p.add_argument("thread"); p.set_defaults(fn=cmd_stats)
     p = sub.add_parser("doctor", help="scan a rollout for error records, back it up, remove them — stop the runtime first: a writer holding the file open defeats even the guards"); p.add_argument("rollout"); p.add_argument("--dry-run", action="store_true"); p.add_argument("--renumber", action="store_true", help="renumber surviving ordinals 0..N-1 (contiguous = the shape the runtime provably resumed from)"); p.set_defaults(fn=cmd_doctor)
+    from .log.cli import add_commands
+    add_commands(sub)
     return ap
 
 

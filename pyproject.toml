@@ -11,6 +11,9 @@ requires-python = ">=3.10"
 license = "CC-BY-SA-4.0"
 dependencies = ["websockets>=15,<17"]
 
+[project.optional-dependencies]
+vector = ["psycopg[binary]>=3.1,<4"]
+
 [project.scripts]
 bosun = "bosun.cli:main"
 helm = "bosun.helm:run"
