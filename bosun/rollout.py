@@ -77,6 +77,43 @@ def text_of(payload):
     return "\n".join(out)
 
 
+_BLOCK = re.compile(r"<([A-Za-z_][\w.:-]*)((?:\s[^<>]*)?)>.*?</\1\s*>", re.S)
+_FLOOR = re.compile(r"^#\s*AGENTS\.md instructions\b")
+_WARNING = re.compile(r"^(?:Context is low|A message arrived mid-turn)\b")
+
+
+def _blocks_only(text):
+    """True when the text is nothing but `<tag>…</tag>` blocks — the shape of injected context.
+
+    A message made only of blocks carries keys, not a question; a message that *starts* with prose
+    is a human even if a block was appended to it (measured 16.12: 0 of 252 human-shaped messages
+    in the 40 newest rollouts end with one, and 21 records in those files are blocks alone).
+    """
+    s = text.strip()
+    if not s.startswith("<"):
+        return False
+    pos = 0
+    while True:
+        while pos < len(s) and s[pos].isspace():
+            pos += 1
+        if pos >= len(s):
+            return True
+        m = _BLOCK.match(s, pos)
+        if not m:
+            return False
+        pos = m.end()
+
+
+def injected(text):
+    """A `role=user` record the harness wrote. Measured 16.12 over the 40 newest rollouts: the
+    `AGENTS.md` floor, bare `<environment_context>`, `<turn_aborted>`, `<hook_prompt …>` and the
+    world-state `additional_context` keys all arrive as `role=user` records, and after a manual
+    `/compact` the low-context warning is what a naive "newest user message" answers with.
+    `role=developer` is excluded by the caller and needs no rule here."""
+    s = text.strip()
+    return (not s or bool(_FLOOR.match(s)) or bool(_WARNING.match(s)) or _blocks_only(s))
+
+
 def role_of(payload):
     return str(payload.get("role") or payload.get("type") or "").lower()
 

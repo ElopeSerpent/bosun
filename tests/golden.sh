@@ -50,3 +50,5 @@ genp threads --json threads
 # so its golden is the package's, like the four above. It pins the tool-call scope, the
 # by_tool count, and the hit's `tool`/`turn_id` fields against the fixture (rev-parse: 1).
 genp grep_tools --json grep --tools --days 0 rev-parse
+# search has no v0 implementation. The fixture's final answer is at ordinal 229.
+genp search_agent --json search --agent 'behavior test suite'
