@@ -9,15 +9,17 @@ import os
 from . import home, store
 from .search import records
 
-_DIM = 1024
-_TEST_DB = "codex_room_memory_test"
-_SOURCE = "bosun"
+_DIM = int(os.environ.get("BOSUN_EMBED_DIM", "1024"))
+_TEST_DB = os.environ.get("BOSUN_PG_TEST_DB", "bosun_memory_test")
+_SOURCE = os.environ.get("BOSUN_SOURCE", "bosun")
 
 
 def _embed(texts):
     # A direct loopback connection avoids HTTP proxies and never follows redirects.
-    conn = http.client.HTTPConnection("127.0.0.1", 8081, timeout=60)
-    model = os.environ.get("BOSUN_EMBED_MODEL", "BAII/bge-m3")
+    from urllib.parse import urlparse as _up
+    _eu = _up(os.environ.get("BOSUN_EMBED_URL", "http://127.0.0.1:8081"))
+    conn = http.client.HTTPConnection(_eu.hostname or "127.0.0.1", _eu.port or 8081, timeout=60)
+    model = os.environ.get("BOSUN_EMBED_MODEL", "bge-m3")
     try:
         conn.request("POST", "/v1/embeddings", body=json.dumps(dict(model=model, input=texts)),
                      headers={"Content-Type": "application/json"})
@@ -52,7 +54,7 @@ def _connect(*, test):
         import psycopg
     except ImportError as e:
         raise RuntimeError("install bosun[vector] to use pgvector") from e
-    database = _TEST_DB if test else "codex_room_memory"
+    database = _TEST_DB if test else os.environ.get("BOSUN_PG_DB", "bosun_memory")
     try:
         with psycopg.connect(dbname=database, connect_timeout=5) as conn:
             yield conn

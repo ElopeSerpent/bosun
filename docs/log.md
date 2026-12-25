@@ -120,8 +120,9 @@ read-only through this interface. The skills checkout owns its Git history.
 Install the extra in the environment that runs Bosun. For a pipx install use
 `pipx inject bosun 'psycopg[binary]>=3.1,<4'`. Configure libpq through
 `PGUSER`, `PGHOST` (socket directory if needed), `PGPORT` and a password file.
-The database names are fixed. `--test` selects `codex_room_memory_test`.
-Omitting it selects `codex_room_memory`. Neither uses `PGDATABASE`.
+Database names are configuration, not fixed: `--test` selects `BOSUN_PG_TEST_DB`
+(default `bosun_memory_test`); omitting it selects `BOSUN_PG_DB` (default `bosun_memory`).
+Nothing box-specific is baked in.
 
 ```sh
 python3 -m pip install -e '.[vector]'
@@ -134,7 +135,8 @@ bosun --json log vector --test search 'sending messages' -k 5
 Probe is test-only. Pick a nonempty logbook line. It prints the raw line and
 the separately retrieved row, checking both ID and text after commit. Index
 takes exact thread and turn IDs. It sends raw user and assistant messages and
-an optional explicitly selected note to `http://127.0.0.1:8081/v1/embeddings`.
+an optional explicitly selected note to the configured embeddings endpoint
+(`BOSUN_EMBED_URL`, default `http://127.0.0.1:8081`; model via `BOSUN_EMBED_MODEL`).
 The server must return indexed 1,024-dimensional vectors. The default model
 alias is `BAII/bge-m3`. Set `BOSUN_EMBED_MODEL` to match the local server.
 Use the same model for queries and indexing. A rejected or oversized request
