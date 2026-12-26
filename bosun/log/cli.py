@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 from .. import protocol as P
+from .. import rollout as R
 from . import home, skills, store
 from .search import current_ref, search
 
@@ -16,6 +17,42 @@ def _positive(value):
     if n < 1:
         raise argparse.ArgumentTypeError("expected a positive integer")
     return n
+
+
+def _note_now_context():
+    """(thread, turn) for the end-of-turn note key -- looked up, not hunted (Andre
+    25.12 night). The harness sets CODEX_THREAD_ID (measured 26.12); when present it
+    wins and the turn is that thread's last recorded turn boundary -- current_ref's
+    rule, valid even before the first answer. Without it: the newest rollout under
+    the sessions root (rollout_files sorts by mtime, newest first) -- during your
+    own turn that is your thread. Dies honestly: nothing recorded -> EXIT_ERROR,
+    no turn boundary -> EXIT_NOMATCH."""
+    files = R.rollout_files(root=P.sessions_root())  # newest first by mtime
+    thread = os.environ.get("CODEX_THREAD_ID") or ""
+
+    def turn_of(path):
+        turn = None
+        for _, row in R.iter_records(path):
+            if isinstance(row, dict) and row.get("type") == P.R_TURN_CONTEXT:
+                item = row.get("payload")
+                if isinstance(item, dict) and item.get("turn_id"):
+                    turn = str(item["turn_id"])
+        return turn
+
+    if thread:
+        mine = [f for f in files if R.thread_id_of(Path(f).name) == thread]
+        if not mine:
+            P.die("no rollout recorded for CODEX_THREAD_ID %s" % thread, P.EXIT_ERROR)
+        turn = turn_of(mine[0])
+        if not turn:
+            P.die("thread %s has no turn boundary yet" % thread, P.EXIT_NOMATCH)
+        return thread, turn
+    if not files:
+        P.die("no rollout under %s" % P.sessions_root(), P.EXIT_ERROR)
+    turn = turn_of(files[0])
+    if not turn:
+        P.die("rollout %s has no turn boundary" % Path(files[0]).name, P.EXIT_NOMATCH)
+    return R.thread_id_of(Path(files[0]).name), turn
 
 
 def add_commands(sub):
@@ -52,6 +89,9 @@ def add_commands(sub):
     p.add_argument("key")
     p.add_argument("text")
     p.add_argument("--ref", help="rollout address, file or commit (default BOSUN_LOG_REF)")
+    p = notes.add_parser("now", help="file a note for the in-flight turn (thread/turn resolved, no hunting)")
+    p.add_argument("text")
+    p.add_argument("--ref", help="rollout address, file or commit (default: the resolved turn boundary)")
     notes.add_parser("rm").add_argument("key")
     notes.add_parser("list").add_argument("--limit", type=_positive)
 
@@ -120,6 +160,10 @@ def _dispatch(a):
     root = home() / "bosun"
     if a.area == "note" and a.action == "rm":
         return store.set_note(a.key)
+    if a.area == "note" and a.action == "now":
+        thread, turn = _note_now_context()
+        ref = a.ref or os.environ.get("BOSUN_LOG_REF") or current_ref(thread)
+        return store.set_note("%s-%s" % (thread, turn), a.text, ref)
     if a.area != "subject" and a.action == "set":
         ref = a.ref or os.environ.get("BOSUN_LOG_REF")
         if not ref and os.environ.get("CODEX_THREAD_ID"):
