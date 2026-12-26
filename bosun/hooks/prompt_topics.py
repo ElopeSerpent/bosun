@@ -18,6 +18,9 @@ error.
 Output semantics (docs/hooks.md): the envelope's additionalContext lands as a
 developer-role item at the head of the request -- instruction-shaped vocabulary,
 one persisted item per firing; there is no user-role channel for this event.
+
+Dedup: identical injects land once per thread (inject_dedup ledger -- the hash is
+logged with the thread id), so a repeated matching prompt stays silent.
 """
 import json
 import re
@@ -78,9 +81,18 @@ def main():
     except Exception:
         payload = {}
     ctx = hook_text(payload)
-    if ctx:
-        print(json.dumps({"hookSpecificOutput": {
-            "hookEventName": "UserPromptSubmit", "additionalContext": ctx}}))
+    if not ctx:
+        return 0
+    # inject-once-per-thread (Andre 25.12 night design, concept section 4): a repeated
+    # matching prompt must not re-inject the same listing turn after turn. The ledger
+    # lives with the store's CODEX_HOME (bosun/hooks/inject_dedup.py).
+    from bosun.hooks import inject_dedup
+    thread = inject_dedup.thread_of(payload)
+    if inject_dedup.seen(thread, ctx):
+        return 0
+    inject_dedup.record(thread, ctx)
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "UserPromptSubmit", "additionalContext": ctx}}))
     return 0
 
 

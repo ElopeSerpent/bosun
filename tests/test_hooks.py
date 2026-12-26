@@ -75,3 +75,28 @@ def test_prompt_topics_main_emits_the_user_prompt_submit_envelope(tmp_path, monk
     env = json.loads(out.out)
     assert env["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
     assert "subjects for matrix are: Sending" in env["hookSpecificOutput"]["additionalContext"]
+
+
+def test_prompt_topics_dedup_per_thread(tmp_path, monkeypatch, capsys):
+    """Andre 25.12 night: hash each inject, log it with the thread id, inject only
+    when this thread has not already carried it -- the every-matrix-message spiral
+    must not re-inject the same listing turn after turn."""
+    from bosun.hooks import prompt_topics
+    from bosun.log import store
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_THREAD_ID", "dedup-test-thread")
+    monkeypatch.delenv("BOSUN_INJECT_LOG", raising=False)
+    store.set_topic("matrix", "== Sending\nbody one\n")
+    payload = json.dumps({"prompt": "matrix sending"})
+    monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
+    assert prompt_topics.main() == 0
+    first = capsys.readouterr().out
+    assert first.strip(), "the first inject must land"
+    monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
+    assert prompt_topics.main() == 0
+    assert capsys.readouterr().out == "", "same thread, same listing: silent"
+    # a different listing is still new information and still injects
+    store.set_topic("matrix", "== Sending\nbody one\n== Receiving\nbody two\n")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
+    assert prompt_topics.main() == 0
+    assert capsys.readouterr().out.strip(), "a changed listing injects again"
