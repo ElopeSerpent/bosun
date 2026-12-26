@@ -45,6 +45,17 @@ def listing(query=""):
                                           r["name"].casefold()))
 
 
+def get(name):
+    """The read the interface was missing (issue #4, Andre 26.12): a bare NAME
+    gets the skill. Symlinked entries resolve through is_file(), like listing."""
+    path = home() / "skills" / name_of(name) / "SKILL.md"
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8")
+    fields = _fields(iter(text.splitlines()))
+    return dict(name=fields.get("name") or path.parent.name, path=str(path), text=text)
+
+
 def change(name, text=None):
     root = home() / "skills"
     path = root / name_of(name) / "SKILL.md"

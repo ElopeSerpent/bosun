@@ -101,7 +101,7 @@ def test_skills_metadata_only_and_linked_update(run, tmp_path):
     body = "---\nname: routing\ndescription: >-\n  Handle merged\n  topics\n---\nsecret-unique-4711\n"
     run("log", "skills", "set", "routing", "-", stdin=body)
     path = tmp_path / "codex/skills/routing/SKILL.md"
-    assert run("log", "skills", "merged topics")[0]["name"] == "routing"
+    assert run("log", "skills", "query", "merged topics")[0]["name"] == "routing"
     assert run("search", "merged topics")["hit"]["source"] == "skill"
     run("search", "secret-unique-4711", rc=2)
     linked = tmp_path / "linked"

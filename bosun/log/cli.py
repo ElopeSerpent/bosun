@@ -95,8 +95,8 @@ def add_commands(sub):
     notes.add_parser("rm").add_argument("key")
     notes.add_parser("list").add_argument("--limit", type=_positive)
 
-    p = log.add_parser("skills", help="find, set or unlink a standard SKILL.md",
-                       usage="bosun log skills [QUERY | set NAME FILE | del NAME]")
+    p = log.add_parser("skills", help="get, find, set or unlink a standard SKILL.md",
+                       usage="bosun log skills [NAME | query QUERY | set NAME FILE | del NAME]")
     p.add_argument("args", nargs="*")
 
     p = log.add_parser("markdown", help="export one rollout turn as Markdown")
@@ -130,13 +130,26 @@ def _dispatch(a):
     if a.cmd == "search":
         return search(a.query, full=a.full, role=a.role)
     if a.area == "skills":
-        if a.args[:1] == ["set"] and len(a.args) == 3:
-            return skills.change(a.args[1], _input(a.args[2]))
-        if a.args[:1] == ["del"] and len(a.args) == 2:
+        args = a.args
+        if args[:1] == ["query"] and len(args) == 2:
+            return skills.listing(args[1])
+        if args[:1] == ["set"] and len(args) == 3:
+            return skills.change(args[1], _input(args[2]))
+        if args[:1] == ["del"] and len(args) == 2:
             return skills.change(a.args[1])
-        if len(a.args) > 1 or a.args in (["set"], ["del"]):
-            raise ValueError("use skills [QUERY | set NAME FILE | del NAME]")
-        return skills.listing(*a.args)
+        if not args:
+            return skills.listing("")
+        if len(args) == 1 and args[0] not in ("query", "set", "del"):
+            row = skills.get(args[0])
+            if row is None:
+                P.die("no skill %s" % args[0], P.EXIT_NOMATCH)
+            if getattr(a, "json", False):
+                print(json.dumps(row))
+            else:
+                sys.stdout.write(row["text"])
+            a.skills_get = True  # exact bytes on stdout, like the markdown export
+            return None
+        raise ValueError("use skills [NAME | query QUERY | set NAME FILE | del NAME]")
     if a.area == "vector":
         from . import vector
         if a.action == "probe":
@@ -206,7 +219,7 @@ def run(a):
         result = _dispatch(a)
     except (OSError, ValueError, RuntimeError) as e:
         P.die(" ".join(str(e).splitlines()))
-    if getattr(a, "area", None) == "markdown":
+    if getattr(a, "area", None) == "markdown" or getattr(a, "skills_get", False):
         return P.EXIT_OK  # the command already wrote the document itself
     hit = result["hit"] if a.cmd == "search" else result
     if a.json:
