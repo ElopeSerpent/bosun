@@ -93,6 +93,31 @@ def _push_remote(root):
         print("bosun: warning: push to %s failed: %s" % (remote, e), file=sys.stderr)
 
 
+def commit(root, message, changes):
+    """Public form of _commit: write the files, git-commit them, and T3-push when
+    BOSUN_LOG_REMOTE is set. Same guards: uncommitted-edit check, symlink refusal,
+    rollback on failure."""
+    return _commit(root, message, changes)
+
+
+def remove(root, relpath, message):
+    """Delete one store file, prune its now-empty directory, and commit the deletion
+    -- git-visible and T3-pushed like every other store change. Returns whether a
+    file was actually there to remove."""
+    path = _path(root, relpath)
+    existed = path.exists()
+    if existed:
+        path.unlink()
+        parent = path.parent
+        if parent != root and parent.exists() and not any(parent.iterdir()):
+            parent.rmdir()
+    _git(root, "add", "-A", "--", relpath)
+    if existed:
+        _git(root, "commit", "-q", "--only", "-m", message, "--", relpath)
+        _push_remote(root)
+    return existed
+
+
 def _commit(root, message, changes):
     if (root / ".git").is_symlink():
         raise ValueError("refusing linked .git directory")

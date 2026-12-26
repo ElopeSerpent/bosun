@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: CC-BY-SA-4.0
-"""Only SKILL.md front matter is searchable. The standard directory owns the files."""
+"""Only SKILL.md front matter is searchable. The store owns the files (option D);
+the skills root holds a per-skill symlink into it."""
+import os
 import re
 
 from . import home
-from .store import locked, name_of, replace
+from .store import commit, locked, name_of, remove
 
 
 def _fields(lines):
@@ -57,35 +59,55 @@ def get(name):
 
 
 def change(name, text=None):
-    root = home() / "skills"
-    path = root / name_of(name) / "SKILL.md"
+    """Set or delete a skill -- option D (Andre 26.12): the FILE lives in the store
+    ($CODEX_HOME/bosun/skills/<name>/SKILL.md: git-versioned, T3-pushed with every
+    commit) and the skills root holds a per-skill SYMLINK into it. The root stays a
+    real shared directory -- default codex's builtin skills and other installations
+    keep their place and nothing writes back into bosun -- while each bosun skill is
+    a link made with the python symlink API (Path.symlink_to: windows-compatible
+    wherever os.symlink is permitted). Relative targets survive a CODEX_HOME move.
+    Legacy real directories are handled honestly: set converts one that holds nothing
+    but SKILL.md and refuses one with neighbors; del keeps the old unlink-only
+    behavior for them. Store files are replaced atomically (the set-only contract),
+    so a hardlinked copy of one detaches on set -- the link layer, not the file, is
+    what stays in sync. Every failure below is retry-safe: set is idempotent."""
+    name = name_of(name)
+    skills_root = home() / "skills"
+    store_root = home() / "bosun"
+    store_file = store_root / "skills" / name / "SKILL.md"
+    link = skills_root / name
     if text is not None:
         fields = _fields(iter(text.splitlines()))
         if fields.get("name") != name or not fields.get("description"):
             raise ValueError("SKILL.md needs front matter with matching name and description")
-    with locked(root, write=text is not None or root.exists()):
-        if path.parent.is_symlink() or path.is_symlink():
-            raise ValueError("refusing linked skill path")
-        if text is None:
+        if link.is_dir() and not link.is_symlink():
+            leftovers = sorted(p.name for p in link.iterdir() if p.name != "SKILL.md")
+            if leftovers:
+                raise ValueError(
+                    "legacy skill directory %s has adjacent files (%s) -- "
+                    "move them or del it first" % (name, ", ".join(leftovers)))
+    roots = sorted([skills_root, store_root], key=str)
+    with locked(roots[0], write=True), locked(roots[1], write=True):
+        if text is None:  # DEL
+            if link.is_symlink():
+                link.unlink()
+                remove(store_root, "skills/%s/SKILL.md" % name, "skill del %s" % name)
+                return dict(removed=name)
+            path = link / "SKILL.md"  # legacy real directory: old behavior
             if not path.exists():
                 return None
             path.unlink()  # never recursively delete scripts or adjacent files
             return dict(removed=name)
-        if path.exists() and path.stat().st_nlink > 1:
-            # A rename would disconnect an existing hard-linked checkout.
-            data = text.encode("utf-8")
-            with path.open("r+b") as f:
-                previous = f.read()
-                try:
-                    f.seek(0)
-                    f.write(data)
-                    f.truncate()
-                    f.flush()
-                except OSError:
-                    f.seek(0)
-                    f.write(previous)
-                    f.truncate()
-                    raise
-        else:
-            replace(path, text)
-        return dict(name=name, ref=str(path))
+        # SET: the store write first (versioned + pushed), then the link layer
+        commit(store_root, "skill set %s" % name,
+               {"skills/%s/SKILL.md" % name: text})
+        if link.is_symlink() or link.is_file():
+            link.unlink()
+        elif link.is_dir():
+            sk = link / "SKILL.md"
+            if sk.exists():
+                sk.unlink()
+            link.rmdir()
+        link.symlink_to(os.path.relpath(store_file.parent, link.parent),
+                        target_is_directory=True)
+        return dict(name=name, ref=str(store_file), link=str(link))

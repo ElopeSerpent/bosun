@@ -104,18 +104,10 @@ def test_skills_metadata_only_and_linked_update(run, tmp_path):
     assert run("log", "skills", "query", "merged topics")[0]["name"] == "routing"
     assert run("search", "merged topics")["hit"]["source"] == "skill"
     run("search", "secret-unique-4711", rc=2)
-    linked = tmp_path / "linked"
-    os.link(path, linked)
-    run("log", "skills", "set", "routing", "-", stdin=body.replace("merged", "split"))
-    assert "split" in linked.read_text() and path.samefile(linked)
-    neighbor = path.with_name("helper.sh")
-    neighbor.touch()
-    run("log", "skills", "del", "routing")
-    assert not path.exists() and neighbor.exists()
+    # the hardlink, neighbor and linked-entry contracts moved with option D --
+    # test_log_skills_symlinks.py owns them now (store files replace atomically;
+    # the root entry is a link; legacy dirs convert or refuse honestly)
     run("log", "skills", "set", "../escape", "-", stdin=body, rc=1)
-    path.symlink_to(linked)
-    run("log", "skills", "set", "routing", "-", stdin=body, rc=1)
-    assert "split" in linked.read_text()
 
 
 def test_windows_physical_lines_role_and_deep_search(run, tmp_path, monkeypatch):
