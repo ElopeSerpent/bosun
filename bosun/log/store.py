@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 from . import home
@@ -69,6 +70,29 @@ def _path(root, name):
     return path
 
 
+def _push_remote(root):
+    """T3 (Andre 26.12): when BOSUN_LOG_REMOTE is set, every store commit is pushed
+    there -- the offsite mirror of the memory, so the store's git history lives beyond
+    this box. Fail-open: a push that cannot land warns on stderr but never breaks,
+    rolls back, or retries the write that produced it."""
+    remote = os.environ.get("BOSUN_LOG_REMOTE", "").strip()
+    if not remote:
+        return
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    try:
+        cur = subprocess.run(["git", "branch", "--show-current"], cwd=root, env=env,
+                             text=True, capture_output=True, timeout=30)
+        name = cur.stdout.strip() if cur.returncode == 0 else ""
+        if not name:
+            raise RuntimeError("no current branch to push")
+        p = subprocess.run(["git", "push", "-q", remote, "HEAD:refs/heads/" + name],
+                           cwd=root, env=env, text=True, capture_output=True, timeout=120)
+        if p.returncode:
+            raise RuntimeError(p.stderr.strip()[:200] or "push failed")
+    except Exception as e:
+        print("bosun: warning: push to %s failed: %s" % (remote, e), file=sys.stderr)
+
+
 def _commit(root, message, changes):
     if (root / ".git").is_symlink():
         raise ValueError("refusing linked .git directory")
@@ -95,6 +119,8 @@ def _commit(root, message, changes):
                 replace(path, text)
         _git(root, "reset", "-q", "--", *changes)
         raise
+    # a successful commit mirrors offsite; a failed push never rolls the write back
+    _push_remote(root)
 
 
 def _comment(fields):
