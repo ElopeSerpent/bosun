@@ -100,3 +100,52 @@ def test_prompt_topics_dedup_per_thread(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
     assert prompt_topics.main() == 0
     assert capsys.readouterr().out.strip(), "a changed listing injects again"
+
+
+def test_prompt_topics_includes_note_search(tmp_path, monkeypatch):
+    """Andre 26.12: "Is there an interface to search over notes, too? if so please
+    include that in the hook." -- the store's notes get a lexical search and their
+    hits inject; matching notes WITHOUT a topic match inject too (auto-injection),
+    capped and excerpt-trimmed."""
+    from bosun.hooks import prompt_topics
+    from bosun.log import store
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_THREAD_ID", "note-search-test")
+    monkeypatch.delenv("BOSUN_INJECT_LOG", raising=False)
+    store.set_note("matrix-sending",
+                   "The matrix sending path runs through notify-andre; MCR direct-send untrustworthy.",
+                   ref="test-note")
+    store.set_note("unrelated-thing", "A note about something else entirely.", ref="test-note")
+    # no topics seeded at all: a note-only match must still inject
+    ctx = prompt_topics.hook_text({"prompt": "how does the matrix sending work"})
+    assert "matrix-sending" in ctx, ctx
+    assert "notify-andre" in ctx
+    assert "unrelated-thing" not in ctx
+    assert "Matching notes" in ctx
+    # the cap holds: ten matching notes inject at most NOTE_CAP of them
+    for i in range(10):
+        store.set_note("matrix-note-%02d" % i, "another matrix sending fact number %d" % i, ref="test-note")
+    ctx2 = prompt_topics.hook_text({"prompt": "matrix sending"})
+    note_lines = [l for l in ctx2.splitlines() if l.startswith("- matrix")]
+    assert 0 < len(note_lines) <= prompt_topics.NOTE_CAP, len(note_lines)
+    # excerpt trimming
+    store.set_note("long-note", "matrix " + ("x" * 500), ref="test-note")
+    ctx3 = prompt_topics.hook_text({"prompt": "matrix"})
+    long_line = [l for l in ctx3.splitlines() if l.startswith("- long-note")][0]
+    assert len(long_line) < prompt_topics.EXCERPT + 40, len(long_line)
+
+
+def test_prompt_topics_dedup_covers_note_injection(tmp_path, monkeypatch, capsys):
+    from bosun.hooks import prompt_topics
+    from bosun.log import store
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_THREAD_ID", "note-dedup-test")
+    monkeypatch.delenv("BOSUN_INJECT_LOG", raising=False)
+    store.set_note("matrix-sending", "The matrix sending path runs through notify-andre.", ref="test-note")
+    payload = json.dumps({"prompt": "matrix sending"})
+    monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
+    assert prompt_topics.main() == 0
+    assert capsys.readouterr().out.strip(), "the note-only inject must land"
+    monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
+    assert prompt_topics.main() == 0
+    assert capsys.readouterr().out == "", "same thread, same listing: silent"

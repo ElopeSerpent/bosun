@@ -28,6 +28,8 @@ import sys
 
 TOPIC_CAP = 3
 SUBJECT_CAP = 12
+NOTE_CAP = 8
+EXCERPT = 160
 _TOKEN = re.compile(r"[A-Za-z0-9_]+")
 
 
@@ -47,30 +49,63 @@ def matched_topics(prompt, slots):
     return hits
 
 
+def note_hits(prompt, root, limit=NOTE_CAP):
+    """Lexical note search over the store (Andre 26.12: "Is there an interface to
+    search over notes, too? if so please include that in the hook"). The interface is
+    store.notes; the ranking is deterministic and stable: distinct matched prompt
+    tokens desc, then updated desc."""
+    toks = set(_TOKEN.findall(prompt or ""))
+    if not toks:
+        return []
+    from bosun.log import store  # lazy: the module imports nothing heavy at top
+    try:
+        rows = store.notes(root)
+    except Exception:
+        return []
+    rows = sorted(rows, key=lambda r: str(r.get("updated", "")), reverse=True)
+    scored = []
+    for r in rows:
+        hay = ("%s %s" % (r.get("key", ""), r.get("text", ""))).casefold()
+        score = sum(1 for t in toks if t in hay)
+        if score:
+            scored.append((score, r))
+    scored.sort(key=lambda x: -x[0])  # stable: equal scores keep the updated-desc order
+    return scored[:limit]
+
+
 def hook_text(payload):
-    """The additionalContext to inject ("" = nothing). Never raises."""
+    """The additionalContext to inject ("" = nothing). Never raises. Generous by
+    design (Andre 26.12: "Better too much at first and trim later" -- the window is
+    underused): topic vocabulary on match AND lexical note hits, one deduped unit."""
     try:
         prompt = (payload or {}).get("prompt") or ""
         if not prompt.strip():
             return ""
         from bosun.log import home, store
         root = home() / "bosun"
+        blocks = []
         slots = store.topics(root)  # missing topics.md -> empty slots, fail open
         hits = matched_topics(prompt, slots)[:TOPIC_CAP]
-        parts = []
+        topic_lines = []
         for name in hits:
             try:
                 subs = store.read_topic(root, name, limit=SUBJECT_CAP) or []
             except Exception:
                 subs = []
             if subs:
-                parts.append("subjects for %s are: %s"
-                             % (name, ", ".join(s["subject"] for s in subs)))
-        if not parts:
-            return ""
-        return ("Memory index (bosun log topics) -- your prompt names: %s\n%s\n"
-                "read one with: bosun log subject TOPIC \"SUBJECT\" or "
-                "bosun log topics section TOPIC" % (", ".join(hits), "\n".join(parts)))
+                topic_lines.append("subjects for %s are: %s"
+                                   % (name, ", ".join(s["subject"] for s in subs)))
+        if topic_lines:
+            blocks.append("Memory index (bosun log topics) -- your prompt names: %s\n%s\n"
+                          "read one with: bosun log subject TOPIC \"SUBJECT\" or "
+                          "bosun log topics section TOPIC"
+                          % (", ".join(hits), "\n".join(topic_lines)))
+        note_rows = note_hits(prompt, root)
+        if note_rows:
+            blocks.append("Matching notes (lexical search over the store):\n" + "\n".join(
+                "- %s: %s" % (r.get("key"), " ".join((r.get("text") or "").split())[:EXCERPT])
+                for _, r in note_rows))
+        return "\n\n".join(blocks)
     except Exception:
         return ""
 
