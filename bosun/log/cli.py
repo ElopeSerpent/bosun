@@ -96,7 +96,7 @@ def add_commands(sub):
     notes.add_parser("list").add_argument("--limit", type=_positive)
 
     p = log.add_parser("skills", help="get, find, set or unlink a standard SKILL.md",
-                       usage="bosun log skills [NAME | query QUERY | set NAME FILE | del NAME]")
+                       usage="bosun log skills [NAME | get NAME | query QUERY | set NAME FILE | del NAME]")
     p.add_argument("args", nargs="*")
 
     p = log.add_parser("markdown", help="export one rollout turn as Markdown")
@@ -131,6 +131,8 @@ def _dispatch(a):
         return search(a.query, full=a.full, role=a.role)
     if a.area == "skills":
         args = a.args
+        if args[:1] == ["get"] and len(args) == 2:
+            args = args[1:]  # explicit verb alias for the bare-NAME get (Andre 27.12 phrasing)
         if args[:1] == ["query"] and len(args) == 2:
             return skills.listing(args[1])
         if args[:1] == ["set"] and len(args) == 3:

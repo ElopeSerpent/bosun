@@ -58,4 +58,17 @@ def test_a_bare_verb_alone_is_a_usage_error(tmp_path, monkeypatch):
     _seed(tmp_path, monkeypatch)
     proc = cli("log", "skills", "query")
     assert proc.returncode == 1, (proc.returncode, proc.stderr)
-    assert proc.stderr.startswith("bosun: use skills [NAME | query QUERY | set NAME FILE | del NAME]")
+    assert proc.stderr.startswith("bosun: use skills [NAME | get NAME | query QUERY | set NAME FILE | del NAME]")
+
+
+def test_get_verb_alias(tmp_path, monkeypatch):
+    """Andre 27.12 phrased the instruction 'bosun log skills get NAME' -- the explicit
+    verb is an alias for the bare-NAME get (the trap: bare-only made his phrasing a
+    usage error). Same output, same exit codes."""
+    path = _seed(tmp_path, monkeypatch)
+    bare = cli("log", "skills", "routing")
+    verb = cli("log", "skills", "get", "routing")
+    assert bare.returncode == 0 and verb.returncode == 0, verb.stderr
+    assert verb.stdout == path.read_text(encoding="utf-8")
+    missing = cli("log", "skills", "get", "nosuch-skill")
+    assert missing.returncode == 2 and missing.stderr.startswith("bosun: ")
