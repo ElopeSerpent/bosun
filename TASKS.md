@@ -30,7 +30,7 @@ cost: 156/282/175 tool calls after a rollover) are the reason this tool exists a
 
 - [x] **T5 · a fixture that is nobody's diary** — landed 2026-12-12. The fixture is now
       `rollout-2026-12-12T05-20-07-01a2687a-….jsonl`: 233 records produced by the **`codex` test user**
-      (`codex exec`, `model_provider: ik_llama`) on a task with a generic prompt, shipped **whole** — no
+      (`codex exec`, `model_provider: llama`) on a task with a generic prompt, shipped **whole** — no
       hand-cutting, because a fixture I edit is a fixture I argue about. Census in
       docs/PROTOCOL.md#the-shipped-fixture. `make check` → **58 passed, 8 xfailed**; `make equiv` →
       phase 1 no fork, one intended delta (`stats`), phase 2 over 53 real rollouts.

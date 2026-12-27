@@ -89,7 +89,7 @@ the log finds my messages but not the harness's echo of them.
 
 `tests/fixtures/sessions/2026-12-12/rollout-2026-12-12T05-20-07-01a2687a-….jsonl` — 233 records,
 654 129 bytes, 116 894 bytes gzipped. Produced by the **`codex` test user** (`codex exec`, cwd
-`/home/codex/workspace/exercise/repo`, `model_provider: ik_llama`) against a harness-owned serving, on a
+`/home/codex/workspace/exercise/repo`, `model_provider: llama`) against a harness-owned serving, on a
 task with a generic prompt: no text in it is anybody's diary, so it can be copied, quoted and diffed.
 Census, read off the file (`support/…` recipe in `tests/test_rollout.py`):
 
