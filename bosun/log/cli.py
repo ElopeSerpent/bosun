@@ -151,7 +151,7 @@ def _dispatch(a):
                 sys.stdout.write(row["text"])
             a.skills_get = True  # exact bytes on stdout, like the markdown export
             return None
-        raise ValueError("use skills [NAME | query QUERY | set NAME FILE | del NAME]")
+        raise ValueError("use skills [NAME | get NAME | query QUERY | set NAME FILE | del NAME]")
     if a.area == "vector":
         from . import vector
         if a.action == "probe":
