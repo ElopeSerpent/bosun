@@ -3,6 +3,7 @@
 the skills root holds a per-skill symlink into it."""
 import os
 import re
+import sys
 
 from . import home
 from .store import commit, locked, name_of, remove
@@ -27,6 +28,16 @@ def _fields(lines):
     return {}
 
 
+
+
+def _pipe_guard():
+    """28.12: skill reads must not be truncated. When the caller pipes our
+    stdout (head, less, a pager), say so on stderr -- the truncation then shows
+    up in the transcript instead of silently eating the tail of a skill."""
+    if not sys.stdout.isatty():
+        print("bosun: stdout is a pipe -- read skills in full; redirect to a "
+              "file instead of head/pager", file=sys.stderr)
+
 def listing(query=""):
     words = query.casefold().split()
     matches = []
@@ -48,6 +59,7 @@ def listing(query=""):
 
 
 def get(name):
+    _pipe_guard()
     """The read the interface was missing (issue #4, Andre 26.12): a bare NAME
     gets the skill. Symlinked entries resolve through is_file(), like listing."""
     path = home() / "skills" / name_of(name) / "SKILL.md"
