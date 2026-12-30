@@ -70,8 +70,22 @@ DEFAULT_MAX_BYTES = 8192
 
 
 def sessions_root():
-    """Where rollouts live for this process. Env override is the test seam."""
-    return os.path.expanduser(os.environ.get(SESSIONS_ENV) or SESSIONS_DEFAULT)
+    """Where rollouts live for this process.
+
+    Resolution order: an explicit ``CODEX_SESSIONS_DIR`` (the test seam, points
+    straight at a sessions directory), then ``CODEX_HOME`` (the standard codex
+    home; rollouts live under ``$CODEX_HOME/sessions``), then the default
+    ``~/.codex/sessions``. Honouring ``CODEX_HOME`` lets bosun read another
+    agent's state copy (e.g. a coronula room) with the same variable codex and
+    the Helm bridge already use.
+    """
+    override = os.environ.get(SESSIONS_ENV)
+    if override:
+        return os.path.expanduser(override)
+    codex_home = os.environ.get("CODEX_HOME")
+    if codex_home:
+        return os.path.expanduser(os.path.join(codex_home, "sessions"))
+    return os.path.expanduser(SESSIONS_DEFAULT)
 
 
 def die(msg, code=EXIT_ERROR):
