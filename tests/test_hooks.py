@@ -149,3 +149,41 @@ def test_prompt_topics_dedup_covers_note_injection(tmp_path, monkeypatch, capsys
     monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
     assert prompt_topics.main() == 0
     assert capsys.readouterr().out == "", "same thread, same listing: silent"
+
+
+def test_prompt_topics_main_is_silent_on_a_steering_prompt(tmp_path, monkeypatch, capsys):
+    """Andre 01.01: no injection mid-turn. A steer re-fires the hook, and each
+    differently-worded steer matched different vocabulary and grew a fresh
+    developer block the dedup ledger (identical text only) could not catch.
+    The rollout shape is the room's work_in_flight rule: model-produced items
+    after the last task_started."""
+    from bosun.hooks import prompt_topics
+    from bosun.log import store
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_THREAD_ID", "steer-topic-test")
+    monkeypatch.delenv("BOSUN_INJECT_LOG", raising=False)
+    store.set_topic("matrix", "== Sending\nbody one\n")
+    store.set_note("matrix-sending", "The matrix sending path runs through notify-andre.", ref="test-note")
+
+    def rollout(rows):
+        path = tmp_path / "rollout-00000000-0000-0000-0000-000000000001.jsonl"
+        path.write_text("".join(json.dumps({"type": k, "payload": p}) + "\n" for k, p in rows))
+        return str(path)
+
+    meta = ("session_meta", {"thread_source": "user", "originator": "codex-tui"})
+    started = ("event_msg", {"type": "task_started", "turn_id": "t1"})
+    call = ("response_item", {"type": "function_call", "name": "exec"})
+
+    # a steer: work in flight after task_started -> nothing injected, and the
+    # skip consumes no dedup slot (a later identical prompt still injects).
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(
+        {"prompt": "matrix sending", "transcript_path": rollout([meta, started, call])})))
+    assert prompt_topics.main() == 0
+    assert capsys.readouterr().out == "", "a steer must inject nothing"
+    assert not (tmp_path / "bosun" / "inject.log").exists(), "a steer must not consume a dedup slot"
+
+    # control: the same prompt with no work in flight injects the vocabulary.
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(
+        {"prompt": "matrix sending", "transcript_path": rollout([meta, started])})))
+    assert prompt_topics.main() == 0
+    assert "subjects for matrix are: Sending" in capsys.readouterr().out

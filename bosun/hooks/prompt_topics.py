@@ -21,8 +21,16 @@ one persisted item per firing; there is no user-role channel for this event.
 
 Dedup: identical injects land once per thread (inject_dedup ledger -- the hash is
 logged with the thread id), so a repeated matching prompt stays silent.
+
+Steering (Andre 01.01): a prompt landing while a turn is already working -- a
+steer -- injects nothing. Every steer re-fires this hook, and each differently-
+worded steer matched different vocabulary and grew a fresh developer block the
+dedup ledger (identical text only) could not catch. The steer text itself is
+admitted as a user message; the skip consumes no dedup slot, so a later
+identical prompt still injects.
 """
 import json
+import os
 import re
 import sys
 
@@ -110,11 +118,49 @@ def hook_text(payload):
         return ""
 
 
+def steering(payload):
+    """True when the prompt lands while a turn is already working: model-produced
+    items after the last `task_started` in the rollout. The twin of codex-room's
+    support/codex-hooks/preuserprompt work_in_flight -- same rule on purpose, both
+    hooks fire on the same event and must agree on what a steer is. Bounded tail
+    read; never raises; no rollout means no steer signal."""
+    path = (payload or {}).get("transcript_path") or ""
+    if not path:
+        return False
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as fh:
+            fh.seek(max(0, size - 262144))
+            lines = fh.read().decode("utf-8", "replace").splitlines()[1:]
+    except OSError:
+        return False
+    calls = 0
+    seen_model = False
+    for line in lines:
+        try:
+            pl = (json.loads(line) or {}).get("payload") or {}
+        except ValueError:
+            continue
+        kind = pl.get("type") if isinstance(pl, dict) else None
+        if kind == "task_started":
+            calls, seen_model = 0, False
+        elif kind in ("function_call", "custom_tool_call"):
+            calls += 1
+            seen_model = True
+        elif kind in ("reasoning", "web_search_call", "mcp_tool_call"):
+            seen_model = True
+        elif kind == "message" and pl.get("role") == "assistant":
+            seen_model = True
+    return calls > 0 and seen_model
+
+
 def main():
     try:
         payload = json.load(sys.stdin)
     except Exception:
         payload = {}
+    if steering(payload):
+        return 0  # no injection mid-turn (Andre 01.01); no dedup slot consumed
     ctx = hook_text(payload)
     if not ctx:
         return 0
