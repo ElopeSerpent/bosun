@@ -111,9 +111,6 @@ def hook_text(payload):
 
 
 def main():
-    # Injection retired 01.01 (Andre): hooks no longer emit developer messages
-    # on user prompts. The matching machinery below stays for a future surface.
-    return 0
     try:
         payload = json.load(sys.stdin)
     except Exception:
